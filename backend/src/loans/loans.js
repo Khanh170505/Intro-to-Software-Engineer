@@ -1,0 +1,201 @@
+import { Router } from 'express'
+import { conflict, lockRequest, lockUnit, notify, requireStudent } from '../borrowing/borrowing.js'
+import { requireOpenDesk } from '../borrowing/borrowing-policy.js'
+import { transaction } from '../db/db.js'
+import { invalid, notFound, object, positiveInt, text } from '../http.js'
+import { dayMs, inspectionInput, lateFeeVnd } from './loan-policy.js'
+import { activeLoan, getLoan, listLoans, loanSummary, lockLoan } from './loan-store.js'
+
+async function checkoutChecklist(db, unitId) {
+  const { rows } = await db.query(
+    `SELECT id AS "accessoryId", name, expected_quantity AS "expectedQuantity"
+     FROM unit_accessories WHERE unit_id = $1 ORDER BY id`, [unitId],
+  )
+  return rows
+}
+
+async function returnChecklist(db, loanId) {
+  const { rows } = await db.query(
+    `SELECT il.accessory_id AS "accessoryId", il.accessory_name AS name, il.actual_quantity AS "expectedQuantity"
+     FROM inspection_lines il JOIN inspections i ON i.id = il.inspection_id
+     WHERE i.loan_id = $1 AND i.kind = 'CHECKOUT' ORDER BY il.accessory_id`, [loanId],
+  )
+  return rows
+}
+
+async function writeInspection(client, loanId, kind, managerId, now, report) {
+  const { rows: [{ id }] } = await client.query(
+    `INSERT INTO inspections (loan_id, kind, recorded_by, recorded_at, condition, notes, functional_test)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [loanId, kind, managerId, new Date(now), report.condition, report.notes, report.functionalTest],
+  )
+  for (const row of report.lines) {
+    await client.query(
+      `INSERT INTO inspection_lines (inspection_id, accessory_id, accessory_name, expected_quantity, actual_quantity, damaged)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [id, row.accessoryId, row.name, row.expectedQuantity, row.actualQuantity, row.damaged],
+    )
+  }
+  if (report.photos.length) {
+    const { rowCount } = await client.query(
+      `UPDATE inspection_photos SET inspection_id = $1
+       WHERE id = ANY($2::int[]) AND uploaded_by = $3 AND inspection_id IS NULL AND uploaded_at > $4`,
+      [id, report.photos, managerId, new Date(now - dayMs)],
+    )
+    if (rowCount !== report.photos.length) invalid('Một ảnh đã hết hạn, đã dùng hoặc thuộc tài khoản khác.')
+  }
+}
+
+export function createLoans(pool, auth, options = {}) {
+  const router = Router()
+  const manager = [auth.requireSession, auth.requireManager]
+  const clock = options.clock ?? Date.now
+
+  router.get('/admin/requests/:id/checkout', ...manager, async (request, response) => {
+    const id = positiveInt(request.params.id)
+    const { rows: [row] } = await pool.query(
+      `SELECT r.status, r.unit_id, u.code AS "unitCode", u.condition,
+        r.pickup_at AS "pickupAt", s.expires_at AS "pickupDeadline"
+       FROM borrow_requests r JOIN inventory_units u ON u.id = r.unit_id
+       LEFT JOIN reservations s ON s.request_id = r.id WHERE r.id = $1`, [id],
+    )
+    if (!row) notFound('Không tìm thấy yêu cầu mượn.')
+    if (row.status !== 'APPROVED') conflict('STATE_CONFLICT', 'Chỉ giao thiết bị theo đơn đã duyệt.')
+    response.json({ ...row, lines: await checkoutChecklist(pool, row.unit_id) })
+  })
+
+  router.post('/admin/requests/:id/checkout', ...manager, auth.requireCsrf, async (request, response) => {
+    const id = positiveInt(request.params.id)
+    const saved = await transaction(pool, async client => {
+      const row = await lockRequest(client, id)
+      if (row.status !== 'APPROVED') conflict('STATE_CONFLICT', 'Chỉ giao thiết bị theo đơn đã duyệt.')
+      const unit = await lockUnit(client, row.unit_id)
+      if (await activeLoan(client, unit.id)) conflict('UNIT_UNAVAILABLE', 'Thiết bị vẫn đang được mượn.')
+      const { rows: [reservation] } = await client.query(
+        "SELECT expires_at FROM reservations WHERE request_id = $1 AND status = 'CONFIRMED'", [id],
+      )
+      const now = clock()
+      requireOpenDesk(now)
+      if (!reservation?.expires_at || now < +row.pickup_at || now >= +reservation.expires_at || now >= +row.due_at) {
+        conflict('PICKUP_WINDOW', 'Chỉ giao thiết bị trong khung nhận đã duyệt.')
+      }
+      const report = inspectionInput(request.body, await checkoutChecklist(client, unit.id), true)
+      const { rows: [loan] } = await client.query(
+        `INSERT INTO loans (request_id, unit_id, student_id, checked_out_at, due_at)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [id, unit.id, row.student_id, new Date(now), row.due_at],
+      )
+      await writeInspection(client, loan.id, 'CHECKOUT', request.auth.id, now, report)
+      await client.query('UPDATE inventory_units SET condition = $2 WHERE id = $1', [unit.id, report.condition])
+      await client.query("UPDATE borrow_requests SET status = 'CHECKED_OUT' WHERE id = $1", [id])
+      await notify(client, row, 'LOAN_CHECKED_OUT')
+      return getLoan(client, loan.id, now)
+    })
+    response.status(201).json(saved)
+  })
+
+  router.get('/loans/me', auth.requireSession, requireStudent, async (request, response) => {
+    response.json({ items: await listLoans(pool, clock(), request.auth.id) })
+  })
+
+  router.get('/admin/loans', ...manager, async (_request, response) => {
+    response.json({ items: await listLoans(pool, clock()) })
+  })
+
+  router.get('/admin/dashboard', ...manager, async (_request, response) => {
+    response.json({ summary: await loanSummary(pool, clock()) })
+  })
+
+  router.get('/admin/reports/loans', ...manager, async (_request, response) => {
+    const now = clock()
+    const [summary, items] = await Promise.all([loanSummary(pool, now), listLoans(pool, now)])
+    response.json({ summary, items })
+  })
+
+  router.get('/admin/reports/overdue', ...manager, async (_request, response) => {
+    response.json({ items: await listLoans(pool, clock(), null, true) })
+  })
+
+  router.post('/admin/loans/:id/return', ...manager, auth.requireCsrf, async (request, response) => {
+    const id = positiveInt(request.params.id)
+    const saved = await transaction(pool, async client => {
+      const loan = await lockLoan(client, id)
+      if (loan.closed_at) conflict('STATE_CONFLICT', 'Lượt mượn đã đóng.')
+      const original = await lockRequest(client, loan.request_id)
+      const { rows: [unit] } = await client.query(
+        'SELECT maintenance_status FROM inventory_units WHERE id = $1 FOR NO KEY UPDATE', [loan.unit_id],
+      )
+      const now = clock()
+      requireOpenDesk(now)
+      if (now < +loan.checked_out_at) conflict('STATE_CONFLICT', 'Giờ trả phải sau hoặc bằng giờ giao.')
+      const report = inspectionInput(request.body, await returnChecklist(client, id), false)
+      const source = new Date(now)
+      const outcome = report.lost ? 'LOST' : 'RETURNED'
+      const issue = report.missing || report.damaged || report.lost
+      const unitStatus = issue && unit.maintenance_status === 'READY' ? 'NEEDS_INSPECTION' : unit.maintenance_status
+
+      await writeInspection(client, id, 'RETURN', request.auth.id, now, report)
+      await client.query(
+        'UPDATE loans SET closed_at = $2, returned_at = $3, outcome = $4 WHERE id = $1',
+        [id, source, report.lost ? null : source, outcome],
+      )
+      await client.query("UPDATE borrow_requests SET status = 'RETURNED' WHERE id = $1", [loan.request_id])
+      await client.query("UPDATE reservations SET status = 'RELEASED' WHERE request_id = $1", [loan.request_id])
+      await client.query(
+        'UPDATE inventory_units SET condition = $2, maintenance_status = $3 WHERE id = $1',
+        [loan.unit_id, report.lost ? 'MISSING' : report.condition, unitStatus],
+      )
+      const late = lateFeeVnd(+loan.due_at, now, report.lost)
+      const replacement = report.lost || report.missing
+      if (late || replacement) {
+        await client.query(
+          `INSERT INTO penalties (loan_id, late_amount_vnd, replacement_required, recorded_by, recorded_at)
+           VALUES ($1, $2, $3, $4, $5)`, [id, late, replacement, request.auth.id, source],
+        )
+        if (!replacement) await notify(client, original, 'PENALTY_RECORDED')
+      }
+      await notify(client, original, report.lost ? 'LOAN_LOST' : 'LOAN_RETURNED')
+      return { ...await getLoan(client, id, now), unitStatus }
+    })
+    response.json(saved)
+  })
+
+  router.post('/admin/loans/:id/penalty', ...manager, auth.requireCsrf, async (request, response) => {
+    const id = positiveInt(request.params.id)
+    const { replacementAmountVnd, basis } = object(request.body)
+    const amount = positiveInt(replacementAmountVnd, 'Giá thay thế')
+    const reason = text(basis, 'Căn cứ giá thay thế', 500)
+    const saved = await transaction(pool, async client => {
+      const loan = await lockLoan(client, id)
+      const now = clock()
+      const { rowCount } = await client.query(
+        `UPDATE penalties SET replacement_amount_vnd = $2, reason = $3, recorded_by = $4, recorded_at = $5
+         WHERE loan_id = $1 AND replacement_required AND replacement_amount_vnd IS NULL AND collected_at IS NULL`,
+        [id, amount, reason, request.auth.id, new Date(now)],
+      )
+      if (!rowCount) conflict('STATE_CONFLICT', 'Lượt này không còn khoản thay thế cần ghi.')
+      await notify(client, { id: loan.request_id, student_id: loan.student_id }, 'PENALTY_RECORDED')
+      return getLoan(client, id, now)
+    })
+    response.json(saved)
+  })
+
+  router.post('/admin/loans/:id/penalty/collect', ...manager, auth.requireCsrf, async (request, response) => {
+    const id = positiveInt(request.params.id)
+    const saved = await transaction(pool, async client => {
+      const loan = await lockLoan(client, id)
+      const now = clock()
+      requireOpenDesk(now)
+      const { rowCount } = await client.query(
+        `UPDATE penalties SET collected_at = $2, collected_by = $3 WHERE loan_id = $1 AND collected_at IS NULL
+         AND (NOT replacement_required OR replacement_amount_vnd IS NOT NULL)`, [id, new Date(now), request.auth.id],
+      )
+      if (!rowCount) conflict('STATE_CONFLICT', 'Khoản phạt chưa hoàn tất hoặc đã được thu.')
+      await notify(client, { id: loan.request_id, student_id: loan.student_id }, 'PENALTY_COLLECTED')
+      return getLoan(client, id, now)
+    })
+    response.json(saved)
+  })
+
+  return router
+}

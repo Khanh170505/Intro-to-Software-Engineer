@@ -1,0 +1,121 @@
+ĐỀ XUẤT DỰ ÁN CAMPUSSHARE
+Thư viện đồ dùng học tập dùng chung cho sinh viên
+
+1. Tóm tắt dự án
+
+CampusShare là ứng dụng web giúp một câu lạc bộ (CLB) hoặc khoa quản lý kho đồ dùng học tập cho sinh viên mượn. Sinh viên tìm thiết bị, kiểm tra lịch và gửi yêu cầu. Quản lý kho duyệt đơn, xác nhận giao–trả tại quầy, đối chiếu phụ kiện và xử lý trường hợp trả muộn, hư hỏng hoặc mất đồ. Mỗi lượt mượn có lịch sử để cả hai bên tra cứu.
+
+Phiên bản khả dụng tối thiểu (MVP) phục vụ một CLB, một kho và một điểm giao nhận, với hai vai trò là sinh viên và quản lý kho. Việc mượn đúng quy định là miễn phí. Mốc phát triển tiếp theo bổ sung danh sách chờ để tận dụng lịch trống khi thiết bị được trả sớm hoặc một đơn được hủy.
+
+Dự án phát triển ý tưởng từ eNationalLibrary (Project 2) và EcoparkBicycleParking (Project 6) trong đề bài môn học. CampusShare áp dụng mô hình mượn–trả và quản lý lịch cho đồ dùng học tập như bộ Arduino, tripod và máy tính cầm tay.
+
+2. Vấn đề và mục tiêu
+
+Sinh viên đôi khi chỉ cần thiết bị trong vài giờ hoặc vài ngày, chẳng hạn bộ Arduino cho buổi thực hành hoặc tripod để quay bài thuyết trình. Một ca mượn thường đòi hỏi biết kho có thiết bị nào, lúc nào rảnh, nhận ở đâu và cần trả những gì. Khi các thông tin này nằm rải rác trong tin nhắn hoặc sổ tay, sinh viên phải hỏi nhiều lần và quản lý khó đối chiếu các lịch mượn, hạn trả hoặc phụ kiện.
+
+CampusShare đặt ra bốn mục tiêu.
+
+- Tập trung danh mục và tình trạng thiết bị để sinh viên tự tra cứu, kiểm tra lịch và theo dõi yêu cầu.
+- Kiểm soát lịch theo từng đơn vị vật lý. Một thiết bị chỉ có một lượt giữ chỗ có hiệu lực tại cùng thời điểm.
+- Lưu hồ sơ giao–trả có mốc giờ, người xác nhận, checklist phụ kiện và ảnh khi cần.
+- Giúp quản lý theo dõi lượt sắp đến hạn, quá hạn và thiết bị cần kiểm tra. Ở mốc danh sách chờ, thông báo cho người tiếp theo khi kho có thể đáp ứng.
+
+3. Đối tượng sử dụng và phạm vi
+
+Sinh viên
+
+- Đăng nhập, tìm thiết bị theo tên hoặc mã, lọc theo loại và tình trạng, xem hướng dẫn sử dụng nếu có.
+- Chọn khoảng giờ mượn, kiểm tra lịch, gửi yêu cầu và hủy đơn đủ điều kiện trước khi nhận.
+- Nhận thông báo duyệt, từ chối, thay đổi lịch nhận, sắp đến hạn hoặc quá hạn.
+- Xem lịch sử mượn, biên bản, ảnh của lượt mượn của mình và chi tiết khoản phạt.
+
+Quản lý kho
+
+- Tạo mẫu đồ, thêm từng đơn vị vật lý và cập nhật phụ kiện hoặc tình trạng. Ví dụ, “Bộ Arduino” là một mẫu đồ, còn A01 và A02 là hai bộ có mã riêng.
+- Duyệt hoặc từ chối đơn, xác nhận giao–trả, xử lý lịch bị ảnh hưởng và lập đơn mới tại quầy khi đủ điều kiện.
+- Xem danh sách lượt đang mượn, sắp đến hạn, quá hạn và đã trả. Ghi giá thay thế có căn cứ và xác nhận đã thu tiền tại quầy.
+
+MVP tập trung vào tài khoản, kho, lịch mượn, duyệt đơn, giao–trả, thông báo và báo cáo cơ bản. Danh sách chờ là mốc tuần 5. Mô hình thử nghiệm dùng một điểm giao nhận, thông báo trong ứng dụng và ghi nhận tiền phạt tại quầy.
+
+4. Quy trình mượn và trả
+
+Bước 1 — Tra cứu và gửi yêu cầu
+Sinh viên chọn một mẫu đồ, nhập thời điểm nhận và trả, rồi xem trạng thái từng đơn vị trong khoảng đó. Khi có thiết bị phù hợp, sinh viên gửi yêu cầu. Đơn thông thường ở trạng thái Chờ duyệt và lịch được giữ sau khi quản lý duyệt.
+
+Bước 2 — Duyệt hoặc từ chối
+Quản lý mở đơn để kiểm tra lịch, tình trạng kho, hạn mức và tình trạng quá hạn của tài khoản. Khi duyệt, hệ thống kiểm tra lại xung đột, tạo lịch giữ và gửi thông báo kèm mã đơn, địa điểm, giờ nhận và hạn trả. Khi từ chối, quản lý ghi lý do. Hủy đơn đã duyệt trước khi giao sẽ giải phóng lịch.
+
+Bước 3 — Giao thiết bị
+Tại quầy, quản lý đối chiếu đúng mã thiết bị và xác nhận giao trong khung nhận. Với bộ Arduino A01, checklist gồm bo mạch, cáp USB và cảm biến. Nếu có dấu hiệu lỗi, quản lý thử thiết bị trước khi giao. Biên bản lưu tình trạng, số lượng thực giao, thời điểm và người xác nhận. Sau khi giao, đơn chuyển sang Đang mượn.
+
+Bước 4 — Theo dõi hạn trả và nhận lại thiết bị
+Sinh viên xem hạn trả và nhận thông báo trong tài khoản. Khi nhận lại đồ, quản lý dùng dữ liệu lúc giao để đối chiếu số lượng và tình trạng. Biên bản trả lưu kết quả và thời điểm thực tế. Trả đủ sẽ giải phóng lịch. Thiếu hoặc hỏng cần ảnh đối chiếu khi phù hợp và thiết bị chuyển sang Cần kiểm tra trước khi mở lại. Nếu mất cả bộ, quản lý ghi mô tả vụ việc và đóng lượt với kết quả mất.
+
+Bước 5 — Xử lý ngoại lệ
+Nếu sinh viên đến muộn nhưng đồ vẫn còn và khoảng mới phù hợp, quản lý có thể lập đơn mới tại quầy từ thời điểm thực tế và liên kết với đơn cũ. Nếu đồ chưa về hoặc bị hỏng ảnh hưởng đến người đặt tiếp, quản lý đổi bộ tương đương nếu có. Khi hết bộ thay thế, quản lý hủy đơn và thông báo lý do. Việc đổi thiết bị cũng gửi mã bộ và giờ nhận cho sinh viên.
+
+5. Quy định vận hành đã duyệt
+
+- Quầy nhận và trả từ 09:00 đến 18:00, thứ Hai đến thứ Sáu, theo giờ Việt Nam. Quản lý cấu hình địa điểm quầy trước khi mở đặt mượn.
+- Mỗi sinh viên được giữ hoặc mượn tối đa hai món, tính gộp đơn đã duyệt và lượt đang mượn. Mỗi lượt tối đa 72 giờ. Khi còn đồ quá hạn, hệ thống tạm dừng tạo và duyệt thêm đơn đến khi lượt được trả hoặc đóng hồ sơ mất.
+- Khung nhận của đơn thường tối đa 30 phút sau giờ hẹn. Đơn từ lời mời chờ dùng khung tối đa 60 phút khi tính năng được triển khai. Cả hai khung đều bị giới hạn bởi giờ đóng quầy và hạn trả.
+- Checklist bắt buộc khi giao và trả. Ảnh tùy chọn khi đồ đầy đủ và nguyên vẹn, bắt buộc khi ghi nhận hư hỏng hoặc thiếu phụ kiện có thể đối chiếu bằng ảnh. Quản lý mô tả vụ việc nếu mất cả thiết bị.
+- Trả chậm tối đa 30 phút được miễn tiền phạt. Sau mốc này, tiền phạt trả muộn là 5.000 đồng cho mỗi 24 giờ hoặc phần lẻ, tối đa 30.000 đồng mỗi lượt. Thiếu phụ kiện tính thêm giá thay thế có căn cứ. Nếu mất cả bộ, áp dụng giá thay thế cả bộ. Người quản lý ghi căn cứ, thời điểm và người xác nhận khoản đã thu tại quầy.
+
+6. Điểm mở rộng trọng tâm — Danh sách chờ
+
+Khi mẫu đồ hết đơn vị phù hợp với khoảng giờ cần mượn, sinh viên có thể đăng ký chờ. Hệ thống lưu khoảng cần mượn và thời điểm đăng ký. Khi có thiết bị phù hợp sau khi trả, hủy lịch, hết giữ chỗ hoặc hoàn tất kiểm tra, hệ thống ưu tiên người đăng ký sớm nhất trong nhóm có lịch phù hợp.
+
+Hệ thống gửi lời mời trong tài khoản và tạo lượt giữ chỗ tạm. Sinh viên cần phản hồi trước giờ nhận 24 giờ. Nếu đã qua mốc phản hồi của lịch gốc, hệ thống có thể đề xuất dời tối đa một ngày quầy mở, giữ thời lượng mượn nếu còn lịch và chờ sinh viên đồng ý. Khi sinh viên chấp nhận, hệ thống tạo đơn Chờ duyệt và giữ chỗ tới giờ nhận để quản lý xử lý. Lịch giữ được giải phóng khi lời mời bị từ chối, hết hạn, bị hủy hoặc mất hiệu lực vì thiết bị không còn phù hợp.
+
+Kịch bản nghiệm thu dự kiến
+
+- Sinh viên A đang giữ bộ A01 đến thứ Tư lúc 17:00. B đăng ký chờ để nhận lúc 16:00 thứ Tư. C đăng ký sau và cần nhận lúc 16:30.
+- A trả đủ phụ kiện vào thứ Ba lúc 15:00. B nhận lời mời và cần phản hồi trước 16:00 thứ Ba. Khi B chấp nhận đúng hạn, quản lý có thể duyệt đơn.
+- Trong ca thử B hết hạn lúc 16:00 thứ Ba, hệ thống giải phóng lượt giữ. C có thể nhận lời mời cho lịch 16:30 thứ Tư và phản hồi trước 16:30 thứ Ba.
+- Trong ca A trả thiếu cáp, A01 chuyển sang Cần kiểm tra. Hàng chờ chỉ tiếp tục xét khi quản lý xác nhận thiết bị đủ điều kiện cho mượn.
+
+7. Kiến trúc và dữ liệu
+
+Hệ thống gồm ba ứng dụng JavaScript trong cùng một workspace.
+
+- frontend/ là cổng sinh viên React + Vite, chạy local tại cổng 5173.
+- admin/ là cổng quản lý React + Vite, chạy local tại cổng 5174 và có bản build riêng.
+- backend/ là API Express trên Node.js, chạy local tại cổng 3000. API kiểm tra phiên, vai trò, quyền trên hồ sơ và ghi dữ liệu vào PostgreSQL.
+
+Hai cổng dùng chung dữ liệu và có phiên đăng nhập riêng. Tài khoản sinh viên dùng cổng sinh viên, tài khoản quản lý dùng cổng quản lý. Khi triển khai, mỗi giao diện có thể phục vụ trên hostname riêng và chuyển tiếp yêu cầu API qua cùng origin của cổng đó.
+
+Nhóm dữ liệu của MVP gồm tài khoản và phiên, danh mục và đơn vị thiết bị, yêu cầu và lịch giữ, lượt mượn, biên bản và ảnh, thông báo và khoản phạt. Checklist lúc giao được sao lưu vào biên bản để còn dùng khi danh mục phụ kiện thay đổi. Danh sách chờ sẽ bổ sung dữ liệu đăng ký và lời mời, liên kết với lịch giữ tạm.
+
+Giờ mượn dùng múi giờ Việt Nam trên giao diện và lưu thời điểm có múi giờ trong PostgreSQL. Khoảng giữ lịch tính từ thời điểm nhận đến trước thời điểm trả, cho phép hai lịch tiếp giáp. Khi hai lượt duyệt trùng xảy ra đồng thời, ràng buộc PostgreSQL chỉ cho một lịch giữ thành công. Các thao tác ghi liên quan như duyệt, giao và trả được lưu trong giao dịch để dữ liệu nhất quán.
+
+Trong MVP, ảnh JPEG, PNG hoặc WebP được lưu riêng trong PostgreSQL. Mỗi ảnh tối đa 5 MB, mỗi biên bản tối đa ba ảnh. API kiểm tra quyền trước khi trả ảnh. Phiên dùng cookie HttpOnly, yêu cầu ghi có kiểm tra CSRF và môi trường triển khai dùng HTTPS. Tác vụ nền chạy khi backend hoạt động để nhắc hạn, báo quá hạn và dọn ảnh tạm.
+
+8. Tiến độ và kế hoạch triển khai
+
+Tuần 1 — Đã chốt quy trình, chính sách, mô hình dữ liệu, hợp đồng API và kịch bản nghiệm thu.
+Tuần 2 — Đã triển khai PostgreSQL, tài khoản, phân quyền, danh mục và quản lý kho.
+Tuần 3 — Đã triển khai lịch khả dụng, gửi và hủy đơn, duyệt hoặc từ chối, chặn duyệt trùng.
+Tuần 4 — Đã triển khai giao–trả, biên bản và ảnh, nhắc hạn, lịch sử, khoản phạt và theo dõi lượt mượn. Luồng MVP đã được kiểm tra trên local và staging local.
+Tuần 5 — Kế hoạch triển khai danh sách chờ, giữ chỗ tạm, hết hạn và chuyển lượt.
+Tuần 6 — Kế hoạch bổ sung QR giao nhận, gia hạn có kiểm tra xung đột và quy định mượn có thể cấu hình.
+Tuần 7 — Kế hoạch bổ sung báo hỏng, lịch sử sửa chữa, mượn theo bộ thiết bị và gợi ý đồ theo nhu cầu học tập.
+Tuần 8 — Kế hoạch bổ sung thống kê nâng cao, kiểm thử hồi quy, nghiệm thu và bàn giao.
+
+Mức độ ưu tiên sau MVP là danh sách chờ. Gia hạn phải kiểm tra lịch kế tiếp trước khi đổi hạn trả. QR mở đúng hồ sơ để quản lý xác nhận. Mượn theo bộ phải giữ đủ các đơn vị thành phần trong cùng khoảng. Báo hỏng và sửa chữa mở rộng từ trạng thái Cần kiểm tra đã có trong MVP. Thống kê nâng cao dự kiến gồm tỷ lệ trả đúng hạn, số lượt hoặc ngày sử dụng và nhu cầu chưa được đáp ứng.
+
+9. Kiểm thử và tiêu chí nghiệm thu
+
+- Phân quyền. Sinh viên tra cứu và thao tác trên hồ sơ của mình. API từ chối yêu cầu quản trị từ tài khoản sinh viên và chặn truy cập ảnh của người khác.
+- Lịch và đồng thời. Hai sinh viên gửi đơn trùng cho A01. Quản lý duyệt được một đơn. Đơn còn lại gặp xung đột và kho chỉ có một lịch giữ.
+- Giao nhận. Quản lý giao A01 đúng khung nhận, ghi đủ phụ kiện. Trả đủ đóng lượt và mở lại lịch. Trả thiếu cáp lưu biên bản cùng ảnh và chuyển thiết bị sang Cần kiểm tra.
+- Quá hạn và khoản phạt. Thử đúng mốc 30 phút, vượt mốc và mức trần. Xác nhận một khoản đã thu chỉ được ghi nhận một lần.
+- Danh sách chờ cho tuần 5. Thử chuyển lượt khi người trước hết hạn, đề xuất lịch mới khi qua hạn phản hồi của lịch gốc và giữ hàng chờ khi thiết bị cần kiểm tra.
+- Dùng thử tại quầy. Mời sinh viên và quản lý thực hiện luồng A01. Ghi khó khăn khi tìm lịch, hiểu thông báo, đối chiếu phụ kiện và xử lý ngoại lệ.
+
+Khi có dữ liệu dùng thử, nhóm có thể đo số yêu cầu được duyệt, tỷ lệ trả đúng hạn trên các lượt đã trả và số yêu cầu chưa được đáp ứng do hết lịch. Mỗi số liệu cần ghi rõ giai đoạn và cách tính.
+
+10. Điều kiện bàn giao
+
+Bàn giao mã nguồn ba ứng dụng, migration và dữ liệu mẫu cho môi trường thử nghiệm, hướng dẫn cài đặt và chạy, hợp đồng API, quy định mượn và kịch bản nghiệm thu. Môi trường triển khai của nhóm cần cấu hình HTTPS, kết nối PostgreSQL, địa chỉ hai cổng và cấu hình chuyển tiếp API. Trước khi mở dùng thử, nhóm xác nhận địa điểm quầy thực tế và kiểm tra luồng giao–trả với đại diện CLB.
+
