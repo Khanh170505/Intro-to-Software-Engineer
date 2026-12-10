@@ -1,12 +1,21 @@
 import { Router } from 'express'
 import { transaction } from './db/db.js'
-import { invalid, notFound, object, positiveInt, text } from './http.js'
+import { HttpError, invalid, notFound, object, positiveInt, text } from './http.js'
+
+const conflict = (code, message) => { throw new HttpError(409, code, message) }
 
 const conditions = ['GOOD', 'WORN', 'DAMAGED', 'MISSING']
 const maintenanceStates = ['READY', 'NEEDS_INSPECTION', 'IN_REPAIR', 'ARCHIVED']
 const unitColumns = `u.id, u.code, u.condition, u.maintenance_status AS "maintenanceStatus",
   COALESCE((SELECT json_agg(json_build_object('id', a.id, 'name', a.name, 'expectedQuantity', a.expected_quantity)
-    ORDER BY a.id) FROM unit_accessories a WHERE a.unit_id = u.id), '[]'::json) AS accessories`
+    ORDER BY a.id) FROM unit_accessories a WHERE a.unit_id = u.id), '[]'::json) AS accessories,
+  COALESCE((SELECT json_agg(json_build_object('id', c.id, 'code', c.code, 'maintenanceStatus', c.maintenance_status,
+    'condition', c.condition) ORDER BY c.code) FROM kit_components k JOIN inventory_units c ON c.id = k.component_unit_id
+    WHERE k.kit_unit_id = u.id), '[]'::json) AS components,
+  COALESCE((SELECT json_agg(p.code ORDER BY p.code) FROM kit_components k JOIN inventory_units p ON p.id = k.kit_unit_id
+    WHERE k.component_unit_id = u.id), '[]'::json) AS "partOfKits"`
+const tagColumn = `COALESCE((SELECT json_agg(json_build_object('id', t.id, 'name', t.name) ORDER BY t.name)
+  FROM item_model_tags mt JOIN task_tags t ON t.id = mt.tag_id WHERE mt.item_model_id = m.id), '[]'::json) AS tags`
 
 function allowed(value, choices, label) {
   if (!choices.includes(value)) invalid(label + ' không hợp lệ.')
@@ -50,7 +59,8 @@ async function getUnit(client, id) {
   return rows[0]
 }
 
-export function createCatalog(pool, auth) {
+export function createCatalog(pool, auth, options = {}) {
+  const released = options.afterRelease ?? (async () => {})
   const catalog = Router()
   const admin = Router()
 
@@ -65,7 +75,7 @@ export function createCatalog(pool, auth) {
     const pageSize = request.query.pageSize === undefined ? 12 : positiveInt(request.query.pageSize, 'Kích thước trang', 100)
     const { rows: [result] } = await pool.query(
       `WITH matching AS (
-         SELECT m.id, m.name, m.guide, c.id AS "categoryId", c.name AS "categoryName",
+         SELECT m.id, m.name, m.guide, c.id AS "categoryId", c.name AS "categoryName", ${tagColumn},
            (SELECT count(*)::int FROM inventory_units u WHERE u.item_model_id = m.id
              AND ($4::boolean OR u.maintenance_status <> 'ARCHIVED')) AS "unitCount"
          FROM item_models m JOIN categories c ON c.id = m.category_id
@@ -96,7 +106,7 @@ export function createCatalog(pool, auth) {
 
   catalog.get('/items/:id', auth.requireSession, async (request, response) => {
     const { rows: [item] } = await pool.query(
-      `SELECT m.id, m.name, m.guide, c.id AS "categoryId", c.name AS "categoryName",
+      `SELECT m.id, m.name, m.guide, c.id AS "categoryId", c.name AS "categoryName", ${tagColumn},
          COALESCE((SELECT json_agg(units ORDER BY units.code)
            FROM (SELECT ${unitColumns} FROM inventory_units u WHERE u.item_model_id = m.id
              AND ($2::boolean OR u.maintenance_status <> 'ARCHIVED')) units), '[]'::json) AS units
@@ -156,6 +166,41 @@ export function createCatalog(pool, auth) {
       )
       if (!updated.rowCount) notFound('Không tìm thấy đơn vị thiết bị.')
       if (entries) await saveAccessories(client, id, entries)
+      return getUnit(client, id)
+    })
+    await released()
+    response.json(unit)
+  })
+
+  // Mượn theo bộ: quản lý khai báo các đơn vị thành phần của một bộ bằng mã thiết bị.
+  admin.put('/units/:id/components', async (request, response) => {
+    const id = positiveInt(request.params.id)
+    const { codes } = object(request.body)
+    if (!Array.isArray(codes) || codes.length > 20) invalid('Danh sách thành phần không hợp lệ.')
+    const wanted = [...new Set(codes.map(unitCode))]
+    const unit = await transaction(pool, async client => {
+      const { rows: [kit] } = await client.query('SELECT id, code FROM inventory_units WHERE id = $1 FOR UPDATE', [id])
+      if (!kit) notFound('Không tìm thấy đơn vị thiết bị.')
+      if (wanted.includes(kit.code)) invalid('Một bộ không thể là thành phần của chính nó.')
+      const { rowCount: nested } = await client.query('SELECT 1 FROM kit_components WHERE component_unit_id = $1', [id])
+      if (nested && wanted.length) invalid('Đơn vị này đang là thành phần của bộ khác nên không thể chứa thành phần.')
+      const { rows: parts } = await client.query(
+        `SELECT u.id, u.code, u.maintenance_status,
+           EXISTS (SELECT FROM kit_components k WHERE k.kit_unit_id = u.id) AS "isKit"
+         FROM inventory_units u WHERE u.code = ANY($1::text[]) ORDER BY u.id FOR NO KEY UPDATE OF u`, [wanted],
+      )
+      const missing = wanted.filter(code => !parts.some(part => part.code === code))
+      if (missing.length) invalid('Không tìm thấy thiết bị ' + missing.join(', ') + '.')
+      const invalidPart = parts.find(part => part.isKit || part.maintenance_status === 'ARCHIVED')
+      if (invalidPart) invalid('Thiết bị ' + invalidPart.code + ' là một bộ khác hoặc đã ngừng sử dụng.')
+      const { rowCount: busy } = await client.query(
+        `SELECT 1 FROM reservations WHERE unit_id = $1 AND status IN ('CONFIRMED', 'HELD') AND parent_reservation_id IS NULL`, [id],
+      )
+      if (busy) conflict('KIT_IN_USE', 'Bộ đang có lịch giữ hoặc lượt mượn. Đổi thành phần sau khi các lịch kết thúc.')
+      await client.query('DELETE FROM kit_components WHERE kit_unit_id = $1', [id])
+      for (const part of parts) {
+        await client.query('INSERT INTO kit_components (kit_unit_id, component_unit_id) VALUES ($1, $2)', [id, part.id])
+      }
       return getUnit(client, id)
     })
     response.json(unit)

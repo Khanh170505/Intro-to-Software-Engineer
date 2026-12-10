@@ -1,9 +1,10 @@
 import { Router } from 'express'
-import { checkSlot, conflict, expireReservations, getRequest, lockRequest, lockUnit, notify, requireApprovalEligibility } from './borrowing.js'
+import { checkSlot, componentsUnreadySql, conflict, reservedSql, expireReservations, getRequest, lockRequest, lockUnit, notify, requireApprovalEligibility } from './borrowing.js'
 import { borrowingRange, isBorrowable, pickupDeadline, requireOpenDesk } from './borrowing-policy.js'
 import { transaction } from '../db/db.js'
 import { HttpError, object, positiveInt } from '../http.js'
 import { activeLoan } from '../loans/loan-store.js'
+import { getPolicy } from '../policy.js'
 
 export function createPickupRecovery(pool, auth, options = {}) {
   const router = Router()
@@ -20,8 +21,9 @@ export function createPickupRecovery(pool, auth, options = {}) {
       if (original.status !== 'EXPIRED') conflict('STATE_CONFLICT', 'Chỉ lập lại đơn đã quá giờ đến lấy.')
       const now = clock()
       requireOpenDesk(now)
-      const { pickup, due } = borrowingRange({ pickupAt: new Date(now).toISOString(), dueAt }, now - 1)
-      await requireApprovalEligibility(client, original.student_id, now)
+      const policy = await getPolicy(client)
+      const { pickup, due } = borrowingRange({ pickupAt: new Date(now).toISOString(), dueAt }, now - 1, policy.maxLoanHours)
+      await requireApprovalEligibility(client, original.student_id, now, policy)
       const unit = await lockUnit(client, original.unit_id)
       if (await activeLoan(client, unit.id)) conflict('UNIT_UNAVAILABLE', 'Thiết bị chưa về kho.')
       await checkSlot(client, unit.id, pickup, due)
@@ -34,7 +36,7 @@ export function createPickupRecovery(pool, auth, options = {}) {
       await client.query(
         `INSERT INTO reservations (request_id, unit_id, slot, status, expires_at)
          VALUES ($1, $2, tstzrange($3, $4, '[)'), 'CONFIRMED', $5)`,
-        [created.id, unit.id, pickup, due, pickupDeadline(pickup, due)],
+        [created.id, unit.id, pickup, due, pickupDeadline(pickup, due, policy.pickupWindowMinutes)],
       )
       await client.query(
         "UPDATE borrow_requests SET status = 'CANCELLED', decision_reason = 'Đến muộn, đã lập đơn mới tại quầy.' WHERE id = $1",
@@ -64,9 +66,10 @@ export function createPickupRecovery(pool, auth, options = {}) {
       }
       const pickup = new Date(Math.max(now, +row.pickup_at))
       const due = row.due_at
+      const policy = await getPolicy(client)
       let usableRange = false
       try {
-        borrowingRange({ pickupAt: pickup.toISOString(), dueAt: due.toISOString() }, now - 1)
+        borrowingRange({ pickupAt: pickup.toISOString(), dueAt: due.toISOString() }, now - 1, policy.maxLoanHours)
         usableRange = true
       } catch (error) {
         if (!(error instanceof HttpError && error.status === 400)) throw error
@@ -78,8 +81,7 @@ export function createPickupRecovery(pool, auth, options = {}) {
           `SELECT u.id FROM inventory_units u WHERE u.id = ANY($1::int[])
            AND NOT EXISTS (SELECT FROM loans l WHERE l.unit_id = u.id AND l.closed_at IS NULL
              AND (l.due_at > $2 OR l.due_at < $4 OR $2 <= $4))
-           AND NOT EXISTS (SELECT FROM reservations s WHERE s.unit_id = u.id
-             AND s.status IN ('CONFIRMED', 'HELD') AND s.slot && tstzrange($2, $3, '[)'))
+           AND NOT ${reservedSql('u', '$2', '$3')} AND NOT ${componentsUnreadySql('u')}
            ORDER BY u.id LIMIT 1`,
           [units.filter(unit => unit.id !== original.id && isBorrowable(unit)).map(unit => unit.id), pickup, due, new Date(now)],
         )
@@ -93,7 +95,8 @@ export function createPickupRecovery(pool, auth, options = {}) {
         )
         await client.query(
           `UPDATE reservations SET unit_id = $2, slot = tstzrange($3, $4, '[)'), expires_at = $5
-           WHERE request_id = $1 AND status = 'CONFIRMED'`, [id, replacement.id, pickup, due, pickupDeadline(pickup, due)],
+           WHERE request_id = $1 AND status = 'CONFIRMED'`,
+          [id, replacement.id, pickup, due, pickupDeadline(pickup, due, policy.pickupWindowMinutes)],
         )
         await notify(client, row, 'REQUEST_SUBSTITUTED', replacement.id + ':' + now)
       } else {

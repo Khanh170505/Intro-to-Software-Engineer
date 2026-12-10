@@ -19,7 +19,12 @@ const loanQuery = `SELECT l.id, l.request_id AS "requestId", l.student_id AS "st
       'photoIds', COALESCE((SELECT json_agg(ph.id ORDER BY ph.id) FROM inspection_photos ph
         WHERE ph.inspection_id = i.id), '[]'::json)) ORDER BY i.recorded_at, i.id)
     FROM inspections i JOIN users recorder ON recorder.id = i.recorded_by WHERE i.loan_id = l.id
-  ), '[]'::json) AS inspections
+  ), '[]'::json) AS inspections,
+  COALESCE((SELECT json_agg(json_build_object('id', x.id, 'requestedDueAt', x.requested_due_at,
+    'previousDueAt', x.previous_due_at, 'status', x.status, 'decisionReason', x.decision_reason,
+    'createdAt', x.created_at) ORDER BY x.id) FROM extension_requests x WHERE x.loan_id = l.id), '[]'::json) AS extensions,
+  COALESCE((SELECT json_agg(json_build_object('id', d.id, 'description', d.description, 'status', d.status,
+    'createdAt', d.created_at) ORDER BY d.id) FROM incidents d WHERE d.loan_id = l.id), '[]'::json) AS incidents
   FROM loans l JOIN inventory_units u ON u.id = l.unit_id JOIN item_models m ON m.id = u.item_model_id
   JOIN users s ON s.id = l.student_id
   LEFT JOIN penalties p ON p.loan_id = l.id LEFT JOIN users collector ON collector.id = p.collected_by`
@@ -52,7 +57,13 @@ export async function requireNoOverdue(client, studentId, now) {
 }
 
 export async function activeLoan(client, unitId) {
-  const { rows: [loan] } = await client.query('SELECT due_at FROM loans WHERE unit_id = $1 AND closed_at IS NULL', [unitId])
+  // Tính cả lượt mượn của bộ chứa thiết bị này và lượt mượn của thành phần nếu thiết bị là một bộ.
+  const { rows: [loan] } = await client.query(
+    `SELECT due_at FROM loans WHERE closed_at IS NULL AND (unit_id = $1
+       OR unit_id IN (SELECT kit_unit_id FROM kit_components WHERE component_unit_id = $1)
+       OR unit_id IN (SELECT component_unit_id FROM kit_components WHERE kit_unit_id = $1))
+     ORDER BY due_at LIMIT 1`, [unitId],
+  )
   return loan
 }
 

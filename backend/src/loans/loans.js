@@ -6,10 +6,22 @@ import { invalid, notFound, object, positiveInt, text } from '../http.js'
 import { dayMs, inspectionInput, lateFeeVnd } from './loan-policy.js'
 import { activeLoan, getLoan, listLoans, loanSummary, lockLoan } from './loan-store.js'
 
+// Dòng checklist cho thành phần của bộ dùng mã riêng để không trùng mã phụ kiện.
+export const componentLineOffset = 1_000_000_000
+
 async function checkoutChecklist(db, unitId) {
   const { rows } = await db.query(
-    `SELECT id AS "accessoryId", name, expected_quantity AS "expectedQuantity"
-     FROM unit_accessories WHERE unit_id = $1 ORDER BY id`, [unitId],
+    `SELECT "accessoryId", name, "expectedQuantity" FROM (
+       SELECT id AS "accessoryId", name, expected_quantity AS "expectedQuantity", '' AS sort_code, 0 AS sort_kind, id AS sort_id
+       FROM unit_accessories WHERE unit_id = $1
+       UNION ALL
+       SELECT $2 + c.id, 'Thành phần ' || c.code, 1, c.code, 1, 0 FROM kit_components k
+         JOIN inventory_units c ON c.id = k.component_unit_id WHERE k.kit_unit_id = $1
+       UNION ALL
+       SELECT a.id, c.code || ' · ' || a.name, a.expected_quantity, c.code, 2, a.id FROM kit_components k
+         JOIN inventory_units c ON c.id = k.component_unit_id JOIN unit_accessories a ON a.unit_id = c.id
+         WHERE k.kit_unit_id = $1
+     ) lines ORDER BY sort_code, sort_kind, sort_id`, [unitId, componentLineOffset],
   )
   return rows
 }
@@ -50,6 +62,7 @@ export function createLoans(pool, auth, options = {}) {
   const router = Router()
   const manager = [auth.requireSession, auth.requireManager]
   const clock = options.clock ?? Date.now
+  const released = options.afterRelease ?? (async () => {})
 
   router.get('/admin/requests/:id/checkout', ...manager, async (request, response) => {
     const id = positiveInt(request.params.id)
@@ -157,6 +170,7 @@ export function createLoans(pool, auth, options = {}) {
       await notify(client, original, report.lost ? 'LOAN_LOST' : 'LOAN_RETURNED')
       return { ...await getLoan(client, id, now), unitStatus }
     })
+    await released()
     response.json(saved)
   })
 

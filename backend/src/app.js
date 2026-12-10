@@ -6,11 +6,28 @@ import { createInspectionPhotos } from './loans/inspection-photos.js'
 import { createLoans } from './loans/loans.js'
 import { createPickupRecovery } from './borrowing/pickup-recovery.js'
 import { HttpError, sendError } from './http.js'
+import { createIncidents } from './incidents.js'
+import { createExtensions } from './loans/extensions.js'
+import { createPolicy } from './policy.js'
+import { createRecommendations } from './recommendations.js'
+import { createReports } from './reports.js'
+import { createScan } from './scan.js'
+import { createWaitlist, reviewWaitlist } from './waitlist/waitlist.js'
 
-function createApi(pool, options) {
+function createApi(pool, base) {
   const router = Router()
+  const clock = base.clock ?? Date.now
+  // Sau khi lịch được giải phóng hoặc thiết bị sẵn sàng lại, xét danh sách chờ ngay.
+  const afterRelease = async () => {
+    try {
+      await reviewWaitlist(pool, clock())
+    } catch (error) {
+      console.error('Chưa xét được danh sách chờ:', error.code ?? error.name)
+    }
+  }
+  const options = { ...base, afterRelease }
   const auth = createAuth(pool, options)
-  const { catalog, admin } = createCatalog(pool, auth)
+  const { catalog, admin } = createCatalog(pool, auth, options)
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store')
     next()
@@ -29,6 +46,13 @@ function createApi(pool, options) {
   router.use(createInspectionPhotos(pool, auth, options))
   router.use(createLoans(pool, auth, options))
   router.use(createPickupRecovery(pool, auth, options))
+  router.use(createWaitlist(pool, auth, options))
+  router.use(createExtensions(pool, auth, options))
+  router.use(createIncidents(pool, auth, options))
+  router.use(createPolicy(pool, auth, options))
+  router.use(createScan(pool, auth, options))
+  router.use(createRecommendations(pool, auth, options))
+  router.use(createReports(pool, auth, options))
   router.use('/admin', admin)
   router.use(catalog)
   return router
