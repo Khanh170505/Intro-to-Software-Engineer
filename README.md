@@ -2,6 +2,8 @@
 
 CampusShare quản lý việc mượn và trả đồ dùng sinh viên. Project gồm ba ứng dụng npm workspace. Hai giao diện React + Vite có bản build riêng và gọi chung Express 5 cùng PostgreSQL. [Pipeline](docs/CampusShare-pipeline.md) · [Bàn giao tuần 1](docs/tuan-1/README.md)
 
+Bản nâng cấp tuần 5–6 đã có hàng chờ, lời mời và chuyển lượt, QR giao nhận, yêu cầu gia hạn và chính sách cấu hình. Xem [hướng dẫn và bằng chứng kiểm tra](docs/upgrades-week5-6.md). Sau khi cập nhật mã, chạy `npm ci` và `npm run db:migrate` với PostgreSQL của môi trường tương ứng trước khi khởi động ứng dụng.
+
 ## Ba ứng dụng
 
 | Thư mục | Chức năng | Lệnh từ thư mục gốc | Địa chỉ local |
@@ -38,7 +40,7 @@ Sinh viên có thể tìm `A01`, xem phụ kiện và kiểm tra lịch theo gi�
 
 ### Thử yêu cầu mượn
 
-1. Đăng nhập bằng tài khoản sinh viên, mở **Bộ Arduino** và chọn giờ nhận, giờ trả trong tương lai. Quầy mở 09:00–18:00 từ thứ Hai đến thứ Sáu. Một lượt dài tối đa 72 giờ.
+1. Đăng nhập bằng tài khoản sinh viên, mở **Bộ Arduino** và chọn giờ nhận, giờ trả trong tương lai. Quầy mở 09:00–18:00 từ thứ Hai đến thứ Sáu. Thời lượng mặc định tối đa 72 giờ; quản lý có thể đổi tại **Chính sách**.
 2. Bấm **Kiểm tra lịch**, sau đó bấm **Gửi yêu cầu A01** nếu còn lịch. Mục **Đơn của tôi** hiển thị trạng thái **Chờ duyệt**.
 3. Đăng nhập bằng tài khoản quản lý ở cổng `5174`, mở **Duyệt yêu cầu** và duyệt hoặc từ chối. Khi duyệt, hệ thống giữ lịch và gửi thông báo có địa điểm, giờ nhận và hạn trả. Đặt `PICKUP_LOCATION` trong `backend/.env` để điền tên phòng hoặc quầy thực tế.
 4. Quay về cổng sinh viên `5173` để xem kết quả. Hủy một đơn đã duyệt sẽ giải phóng lịch. Lịch giữ của đơn chưa nhận được giải phóng khi có yêu cầu tra cứu hoặc xử lý tiếp theo sau hạn đến lấy.

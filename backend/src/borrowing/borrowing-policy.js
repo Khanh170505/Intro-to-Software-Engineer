@@ -1,7 +1,6 @@
 import { invalid, object } from '../http.js'
 
 const hourMs = 60 * 60 * 1000
-const maxDurationMs = 72 * hourMs
 const openingMs = 9 * hourMs
 const closingMs = 18 * hourMs
 const pickupWindowMs = 30 * 60 * 1000
@@ -27,12 +26,13 @@ function deskTime(date) {
   return { time, weekday: parts.weekday !== 'Sat' && parts.weekday !== 'Sun' }
 }
 
-export function borrowingRange(input, now) {
+export function borrowingRange(input, now, policy = {}) {
   const { pickupAt, dueAt } = object(input)
   const pickup = dateTime(pickupAt, 'Giờ nhận')
   const due = dateTime(dueAt, 'Giờ trả')
   if (+pickup <= now || due <= pickup) invalid('Chọn giờ nhận trong tương lai và giờ trả sau giờ nhận.')
-  if (due - pickup > maxDurationMs) invalid('Mỗi lượt mượn tối đa 72 giờ.')
+  const maxHours = policy.maxLoanHours ?? 72
+  if (due - pickup > maxHours * hourMs) invalid('Mỗi lượt mượn tối đa ' + maxHours + ' giờ.')
   const start = deskTime(pickup)
   const end = deskTime(due)
   if (!start.weekday || !end.weekday || start.time < openingMs || start.time >= closingMs ||
@@ -42,9 +42,9 @@ export function borrowingRange(input, now) {
   return { pickup, due }
 }
 
-export function pickupDeadline(pickup, due) {
+export function pickupDeadline(pickup, due, fromWaitlist = false) {
   const close = +pickup + closingMs - deskTime(pickup).time
-  return new Date(Math.min(close, +pickup + pickupWindowMs, +due))
+  return new Date(Math.min(close, +pickup + (fromWaitlist ? 2 * pickupWindowMs : pickupWindowMs), +due))
 }
 
 export function isBorrowable(unit) {

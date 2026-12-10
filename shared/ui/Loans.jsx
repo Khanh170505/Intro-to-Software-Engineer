@@ -51,7 +51,7 @@ function Fine({ loan, Actions, mutate }) {
   )
 }
 
-function LoanCard({ loan, user, manager, onExpired, mutate, ReturnAction, FineActions }) {
+function LoanCard({ loan, user, manager, onExpired, mutate, ReturnAction, FineActions, RenewalAction }) {
   return (
     <article className="panel request-card">
       <div className="section-title">
@@ -64,11 +64,12 @@ function LoanCard({ loan, user, manager, onExpired, mutate, ReturnAction, FineAc
       {loan.inspections.map(record => <InspectionSummary key={record.kind} inspection={record} />)}
       <Fine loan={loan} Actions={FineActions} mutate={mutate} />
       {ReturnAction && <ReturnAction loan={loan} user={user} onExpired={onExpired} mutate={mutate} />}
+      {RenewalAction && <RenewalAction loan={loan} user={user} onExpired={onExpired} />}
     </article>
   )
 }
 
-export default function Loans({ user, onExpired, manager = false, path, FineActions, ReturnAction }) {
+export default function Loans({ user, onExpired, manager = false, path, FineActions, ReturnAction, RenewalAction }) {
   const [data, setData] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const [filter, setFilter] = useState('ALL')
@@ -124,7 +125,7 @@ export default function Loans({ user, onExpired, manager = false, path, FineActi
         </select></label>
         <section className="request-list" aria-label={roles}>
           {rows.length ? rows.map(loan => <LoanCard key={loan.id} loan={loan} user={user} manager={manager}
-            onExpired={onExpired} mutate={mutate} FineActions={FineActions} ReturnAction={ReturnAction} />) :
+            onExpired={onExpired} mutate={mutate} FineActions={FineActions} ReturnAction={ReturnAction} RenewalAction={RenewalAction} />) :
             <p className="panel muted">Không có lượt mượn phù hợp.</p>}
         </section>
       </>}

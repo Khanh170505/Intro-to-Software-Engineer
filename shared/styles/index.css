@@ -113,10 +113,27 @@ legend { font-weight: 650; font-size: .9rem; }
 .loan-stats .panel { padding: .6rem .85rem; min-width: 8rem; }
 .loan-stats dd { margin: 0; font-size: 1.3rem; font-weight: 750; }
 .loans-filter { width: min(14rem, 100%); margin-bottom: 1rem; }
+.help-copy { margin-bottom: 1rem; color: var(--muted); }
+.policy-panel, .qr-tools, .offer-summary { display: grid; gap: .8rem; }
+.offer-summary { padding: .85rem; border: 1px solid #b8cfc1; border-radius: .5rem; background: #f2f8f3; }
+.policy-values { margin: 0; display: grid; gap: .7rem; }
+.policy-values > div { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 1fr); gap: .5rem; border-top: 1px solid var(--edge); padding-top: .6rem; }
+.policy-values dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.policy-panel .editor > button { justify-self: start; }
+.qr-tools { margin-bottom: 1rem; }
+.qr-badge { display: grid; justify-items: start; gap: .6rem; }
+.qr-print { display: grid; justify-items: center; gap: .4rem; padding: .65rem; background: white; border: 1px solid var(--edge); border-radius: .5rem; }
+.qr-print img { max-width: 100%; height: auto; }
+.download-link { color: var(--green); font-weight: 650; padding: .4rem; }
+.qr-lookup { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
+.qr-lookup label { flex: 1 1 14rem; }
+.qr-camera { width: min(100%, 32rem); display: grid; gap: .4rem; }
+.qr-camera video { width: 100%; min-height: 12rem; max-height: 24rem; object-fit: contain; background: #14291e; border-radius: .5rem; }
 
 @media (max-width: 700px) {
   .catalog-layout, .login-layout, .requests-layout { grid-template-columns: 1fr; }
   .app-nav { order: 3; width: 100%; }
   .login-intro { border-radius: .8rem .8rem 0 0; }
   .login-form { border-radius: 0 0 .8rem .8rem; }
+  .policy-values > div { grid-template-columns: 1fr; gap: .15rem; }
 }

@@ -27,3 +27,48 @@ test('FIX-01 resolves unavailable unit using replacement whose uncollected reser
   const { rows: [old] } = await h.pool.query('SELECT status FROM borrow_requests WHERE id=$1', [b.data.id])
   assert.equal(old.status, 'EXPIRED')
 })
+
+test('FIX-01 substitution coordinates with the scheduler before locking multiple units', async t => {
+  let releaseUnits, reachedUnits
+  const unitsGate = new Promise(resolve => { releaseUnits = resolve })
+  const atUnits = new Promise(resolve => { reachedUnits = resolve })
+  const h = await harness(t, '2026-12-14T08:30:00+07:00', { wrapPool(pool) {
+    return {
+      query: (...args) => pool.query(...args),
+      connect: async () => {
+        const client = await pool.connect()
+        return {
+          async query(sql, ...args) {
+            if (sql.includes('SELECT u.id, u.maintenance_status')) { reachedUnits(); await unitsGate }
+            return client.query(sql, ...args)
+          },
+          release: () => client.release(),
+        }
+      },
+    }
+  } })
+  const manager = await h.login(0), student = await h.login(1)
+  const { rows: [unit] } = await h.pool.query("SELECT * FROM inventory_units WHERE code='A01'")
+  await h.pool.query("INSERT INTO inventory_units(item_model_id,code,condition,maintenance_status) VALUES($1,'B01','GOOD','READY')", [unit.item_model_id])
+  const made = await h.request('/requests', { method: 'POST', session: student, body: {
+    unitId: 'A01', pickupAt: '2026-12-18T10:00:00+07:00', dueAt: '2026-12-18T12:00:00+07:00',
+  } })
+  await h.request(`/admin/requests/${made.data.id}/approve`, { method: 'POST', session: manager, body: {} })
+  await h.pool.query("UPDATE inventory_units SET condition='DAMAGED',maintenance_status='NEEDS_INSPECTION' WHERE code='A01'")
+  const pending = h.request(`/admin/requests/${made.data.id}/resolve-unavailable`, { method: 'POST', session: manager, body: {} })
+  await atUnits
+  const sweep = await h.pool.connect()
+  let acquired
+  try {
+    await sweep.query('BEGIN')
+    acquired = (await sweep.query('SELECT pg_try_advisory_xact_lock(hashtext(current_schema()),55005) AS acquired')).rows[0].acquired
+  } finally {
+    await sweep.query('ROLLBACK')
+    sweep.release()
+    releaseUnits()
+  }
+  const result = await pending
+  assert.equal(acquired, false, 'a multi-unit sweep cannot interleave with a multi-unit replacement')
+  assert.equal(result.status, 200)
+  assert.equal(result.data.unitCode, 'B01')
+})

@@ -6,11 +6,15 @@ import { createInspectionPhotos } from './loans/inspection-photos.js'
 import { createLoans } from './loans/loans.js'
 import { createPickupRecovery } from './borrowing/pickup-recovery.js'
 import { HttpError, sendError } from './http.js'
+import { createQr } from './qr.js'
+import { createPolicy } from './policy/policy.js'
+import { createRenewals } from './renewals/renewals.js'
+import { createWaitlist } from './waitlist/waitlist.js'
 
 function createApi(pool, options) {
   const router = Router()
   const auth = createAuth(pool, options)
-  const { catalog, admin } = createCatalog(pool, auth)
+  const { catalog, admin } = createCatalog(pool, auth, options)
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store')
     next()
@@ -25,6 +29,10 @@ function createApi(pool, options) {
     }
   })
   router.use('/auth', auth.router)
+  router.use(createPolicy(pool, auth, options))
+  router.use(createRenewals(pool, auth, options))
+  router.use(createWaitlist(pool, auth, options))
+  router.use(createQr(pool, auth, options))
   router.use(createBorrowing(pool, auth, options))
   router.use(createInspectionPhotos(pool, auth, options))
   router.use(createLoans(pool, auth, options))

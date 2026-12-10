@@ -4,7 +4,7 @@ import { conditionLabels, maintenanceLabels } from '../lib/inventory-labels.js'
 
 const pageSize = 12
 
-function ItemDetail({ item, manager, user, onEdit, onAdd, onExpired, onRequests, Availability }) {
+function ItemDetail({ item, manager, user, onEdit, onAdd, onExpired, onRequests, onWaitlist, Availability, UnitExtra }) {
   return (
     <section className="panel details">
       <div className="section-title">
@@ -13,7 +13,7 @@ function ItemDetail({ item, manager, user, onEdit, onAdd, onExpired, onRequests,
       </div>
       {item.guide && <p className="guide">{item.guide}</p>}
       {Availability && <Availability key={item.id} itemId={item.id} user={user}
-        onExpired={onExpired} onRequests={onRequests} />}
+        onExpired={onExpired} onRequests={onRequests} onWaitlist={onWaitlist} />}
       {!item.units.length && <p className="muted">Mẫu này chưa có đơn vị thiết bị.</p>}
       {item.units.map(unit => (
         <article className="unit" key={unit.id}>
@@ -29,15 +29,16 @@ function ItemDetail({ item, manager, user, onEdit, onAdd, onExpired, onRequests,
             ))}
           </ul> : <p className="muted">Không có phụ kiện được khai báo.</p>}
           {manager && <button type="button" className="secondary" onClick={() => onEdit(unit)}>Sửa {unit.code}</button>}
+          {manager && UnitExtra && <UnitExtra code={unit.code} />}
         </article>
       ))}
     </section>
   )
 }
 
-export default function Catalog({ user, onExpired, onRequests, Availability, inventory }) {
+export default function Catalog({ user, onExpired, onRequests, onWaitlist, Availability, inventory }) {
   const manager = Boolean(inventory)
-  const { ModelForm, UnitForm } = inventory ?? {}
+  const { ModelForm, UnitForm, UnitExtra } = inventory ?? {}
   const [categories, setCategories] = useState([])
   const [categoryError, setCategoryError] = useState('')
   const [filters, setFilters] = useState({ q: '', categoryId: '', condition: '' })
@@ -184,7 +185,7 @@ export default function Catalog({ user, onExpired, onRequests, Availability, inv
               save={saveUnit} onCancel={() => setEditor(null)} /> :
               detailError ? <p className="panel error" role="alert">{detailError}</p> :
                 current ? <ItemDetail item={current} manager={manager} user={user}
-                  onExpired={onExpired} onRequests={onRequests} Availability={Availability}
+                  onExpired={onExpired} onRequests={onRequests} onWaitlist={onWaitlist} Availability={Availability} UnitExtra={UnitExtra}
                   onEdit={unit => setEditor({ kind: 'unit', unit })} onAdd={() => setEditor({ kind: 'unit' })} /> :
                   <p className="panel muted" role="status">{selectedId ? 'Đang tải chi tiết…' : 'Chọn một mẫu ở danh mục để xem chi tiết.'}</p>}
         </div>

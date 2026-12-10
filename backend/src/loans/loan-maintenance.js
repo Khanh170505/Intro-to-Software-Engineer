@@ -1,9 +1,10 @@
 import { expireReservations } from '../borrowing/borrowing.js'
 import { transaction } from '../db/db.js'
 import { dayMs } from './loan-policy.js'
+import { runWaitlistMaintenance } from '../waitlist/waitlist.js'
 
-export function runLoanMaintenance(pool, now = Date.now()) {
-  return transaction(pool, async client => {
+export async function runLoanMaintenance(pool, now = Date.now()) {
+  const count = await transaction(pool, async client => {
     await expireReservations(client, now)
     const result = await client.query(
       `WITH upcoming AS (
@@ -17,4 +18,6 @@ export function runLoanMaintenance(pool, now = Date.now()) {
     await client.query('DELETE FROM inspection_photos WHERE inspection_id IS NULL AND uploaded_at <= $1', [new Date(now - dayMs)])
     return result.rowCount
   })
+  await runWaitlistMaintenance(pool, now)
+  return count
 }

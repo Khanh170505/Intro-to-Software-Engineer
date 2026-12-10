@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { transaction } from './db/db.js'
 import { invalid, notFound, object, positiveInt, text } from './http.js'
+import { runWaitlistMaintenance } from './waitlist/waitlist.js'
 
 const conditions = ['GOOD', 'WORN', 'DAMAGED', 'MISSING']
 const maintenanceStates = ['READY', 'NEEDS_INSPECTION', 'IN_REPAIR', 'ARCHIVED']
@@ -50,7 +51,7 @@ async function getUnit(client, id) {
   return rows[0]
 }
 
-export function createCatalog(pool, auth) {
+export function createCatalog(pool, auth, options = {}) {
   const catalog = Router()
   const admin = Router()
 
@@ -133,6 +134,7 @@ export function createCatalog(pool, auth) {
       await saveAccessories(client, added.id, entries)
       return getUnit(client, added.id)
     })
+    await runWaitlistMaintenance(pool, (options.clock ?? Date.now)())
     response.status(201).json(unit)
   })
 
@@ -158,6 +160,7 @@ export function createCatalog(pool, auth) {
       if (entries) await saveAccessories(client, id, entries)
       return getUnit(client, id)
     })
+    await runWaitlistMaintenance(pool, (options.clock ?? Date.now)())
     response.json(unit)
   })
 

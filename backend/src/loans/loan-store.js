@@ -2,6 +2,8 @@ import { HttpError, notFound } from '../http.js'
 import { dayMs } from './loan-policy.js'
 
 const loanQuery = `SELECT l.id, l.request_id AS "requestId", l.student_id AS "studentId",
+  r.policy_snapshot AS "policySnapshot",
+  (SELECT count(*)::int FROM loan_renewals e WHERE e.loan_id = l.id AND e.status = 'APPROVED') AS "renewalCount",
   l.checked_out_at AS "checkedOutAt", l.due_at AS "dueAt", l.returned_at AS "returnedAt",
   l.closed_at AS "closedAt", l.outcome, u.code AS "unitCode", m.name AS "itemName", s.display_name AS "studentName",
   CASE WHEN l.closed_at IS NOT NULL THEN l.outcome WHEN l.due_at < $1 THEN 'OVERDUE'
@@ -21,7 +23,7 @@ const loanQuery = `SELECT l.id, l.request_id AS "requestId", l.student_id AS "st
     FROM inspections i JOIN users recorder ON recorder.id = i.recorded_by WHERE i.loan_id = l.id
   ), '[]'::json) AS inspections
   FROM loans l JOIN inventory_units u ON u.id = l.unit_id JOIN item_models m ON m.id = u.item_model_id
-  JOIN users s ON s.id = l.student_id
+  JOIN users s ON s.id = l.student_id JOIN borrow_requests r ON r.id = l.request_id
   LEFT JOIN penalties p ON p.loan_id = l.id LEFT JOIN users collector ON collector.id = p.collected_by`
 
 export async function listLoans(client, now, studentId = null, overdueOnly = false) {
@@ -43,7 +45,8 @@ export async function lockLoan(client, id) {
   return loan
 }
 
-export async function requireNoOverdue(client, studentId, now) {
+export async function requireNoOverdue(client, studentId, now, policy = {}) {
+  if (policy.blockOverdue === false) return
   const { rowCount } = await client.query(
     'SELECT 1 FROM loans WHERE student_id = $1 AND closed_at IS NULL AND due_at < $2 LIMIT 1',
     [studentId, new Date(now)],

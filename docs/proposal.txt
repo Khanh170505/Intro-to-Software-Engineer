@@ -97,8 +97,8 @@ Tuần 1 — Đã chốt quy trình, chính sách, mô hình dữ liệu, hợp 
 Tuần 2 — Đã triển khai PostgreSQL, tài khoản, phân quyền, danh mục và quản lý kho.
 Tuần 3 — Đã triển khai lịch khả dụng, gửi và hủy đơn, duyệt hoặc từ chối, chặn duyệt trùng.
 Tuần 4 — Đã triển khai giao–trả, biên bản và ảnh, nhắc hạn, lịch sử, khoản phạt và theo dõi lượt mượn. Luồng MVP đã được kiểm tra trên local và staging local.
-Tuần 5 — Kế hoạch triển khai danh sách chờ, giữ chỗ tạm, hết hạn và chuyển lượt.
-Tuần 6 — Kế hoạch bổ sung QR giao nhận, gia hạn có kiểm tra xung đột và quy định mượn có thể cấu hình.
+Tuần 5 — Đã triển khai danh sách chờ, giữ chỗ tạm, hết hạn và chuyển lượt; có test PostgreSQL và walkthrough hai cổng.
+Tuần 6 — Đã triển khai QR giao nhận, gia hạn có kiểm tra xung đột và quy định mượn có thể cấu hình. QR tạo/giải mã và nhập mã đã kiểm tra; camera vật lý cần nghiệm thu trên thiết bị thật.
 Tuần 7 — Kế hoạch bổ sung báo hỏng, lịch sử sửa chữa, mượn theo bộ thiết bị và gợi ý đồ theo nhu cầu học tập.
 Tuần 8 — Kế hoạch bổ sung thống kê nâng cao, kiểm thử hồi quy, nghiệm thu và bàn giao.
 

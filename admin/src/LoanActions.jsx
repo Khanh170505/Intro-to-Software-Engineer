@@ -38,8 +38,8 @@ export function FineActions({ loan, mutate, replacementPending }) {
   )
 }
 
-export function ReturnAction({ loan, user, onExpired, mutate }) {
-  const [editing, setEditing] = useState(false)
+export function ReturnAction({ loan, user, onExpired, mutate, defaultOpen = false }) {
+  const [editing, setEditing] = useState(defaultOpen)
   const previous = loan.inspections.find(record => record.kind === 'CHECKOUT')
   if (!previous || loan.closedAt) return null
 

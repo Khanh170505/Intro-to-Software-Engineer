@@ -9,15 +9,26 @@ function Notification({ item }) {
     LOAN_CHECKED_OUT: 'đã giao thiết bị', LOAN_RETURNED: 'đã nhận trả thiết bị', LOAN_LOST: 'đã ghi nhận mất thiết bị',
     LOAN_DUE_SOON: 'sắp đến hạn trả', LOAN_OVERDUE: 'đã quá hạn trả',
     PENALTY_RECORDED: 'có khoản phạt mới', PENALTY_COLLECTED: 'đã ghi nhận thu tiền',
+    WAITLIST_OFFERED: 'có lời mời mượn đồ, xem Hàng chờ để phản hồi',
+    OFFER_EXPIRED: 'lời mời đã hết hạn', WAITLIST_OFFER_EXPIRED: 'lời mời đã hết hạn',
+    WAITLIST_EXPIRED: 'đã hết cơ hội nhận lời mời', WAITLIST_ACCEPTED: 'đã nhận lời mời, chờ duyệt đơn',
+    WAITLIST_OFFER_CANCELLED: 'lời mời đã được nhả',
+    WAITLIST_CANCELLED: 'đã hủy mục hàng chờ', WAITLIST_DECLINED: 'đã từ chối lời mời',
+    WAITLIST_REVOKED: 'lời mời không còn đủ điều kiện, xem Hàng chờ',
+    RENEWAL_REQUESTED: 'đã gửi yêu cầu gia hạn', RENEWAL_APPROVED: 'đã được duyệt gia hạn',
+    RENEWAL_REJECTED: 'đã bị từ chối gia hạn',
   }
   return (
     <li>
-      <strong>Yêu cầu #{item.requestId} {labels[item.type]}</strong>
+      <strong>{item.requestId ? 'Yêu cầu #' + item.requestId : item.loanId ? 'Lượt mượn #' + item.loanId : 'Hàng chờ'} · {labels[item.type] ?? item.type}</strong>
       {['REQUEST_APPROVED', 'REQUEST_SUBSTITUTED'].includes(item.type) &&
         <p>Nhận {item.unitCode} tại {item.pickupLocation} lúc {localDateTime(item.pickupAt)}. Hạn trả {localDateTime(item.dueAt)}.</p>}
       {['REQUEST_REJECTED', 'REQUEST_UNAVAILABLE'].includes(item.type) && <p>{item.decisionReason}</p>}
       {['LOAN_CHECKED_OUT', 'LOAN_DUE_SOON', 'LOAN_OVERDUE'].includes(item.type) &&
         <p>Hạn trả {item.unitCode}: {localDateTime(item.currentDueAt)}.</p>}
+      {item.type === 'WAITLIST_OFFERED' && <p>{item.unitCode && item.unitCode + ' · '}Nhận {localDateTime(item.offeredPickupAt ?? item.pickupAt)} · Trả {localDateTime(item.offeredDueAt ?? item.dueAt)}{item.replyBy && ' · Phản hồi trước ' + localDateTime(item.replyBy)}.</p>}
+      {item.type === 'RENEWAL_APPROVED' && <p>Hạn trả mới: {localDateTime(item.newDueAt ?? item.dueAt ?? item.currentDueAt)}. Xem chi tiết tại Gia hạn.</p>}
+      {item.type === 'RENEWAL_REJECTED' && <p>{item.reason ?? item.decisionReason} Xem chi tiết tại Gia hạn.</p>}
     </li>
   )
 }

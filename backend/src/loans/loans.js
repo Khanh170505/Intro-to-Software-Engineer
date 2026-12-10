@@ -5,6 +5,7 @@ import { transaction } from '../db/db.js'
 import { invalid, notFound, object, positiveInt, text } from '../http.js'
 import { dayMs, inspectionInput, lateFeeVnd } from './loan-policy.js'
 import { activeLoan, getLoan, listLoans, loanSummary, lockLoan } from './loan-store.js'
+import { runWaitlistMaintenance } from '../waitlist/waitlist.js'
 
 async function checkoutChecklist(db, unitId) {
   const { rows } = await db.query(
@@ -157,6 +158,7 @@ export function createLoans(pool, auth, options = {}) {
       await notify(client, original, report.lost ? 'LOAN_LOST' : 'LOAN_RETURNED')
       return { ...await getLoan(client, id, now), unitStatus }
     })
+    await runWaitlistMaintenance(pool, clock())
     response.json(saved)
   })
 
