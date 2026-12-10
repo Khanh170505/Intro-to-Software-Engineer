@@ -1,36 +1,47 @@
 import { useEffect, useState } from 'react'
+import { Layers, PackageSearch, Plus, Search } from 'lucide-react'
 import { api } from '../lib/api.js'
 import { conditionLabels, maintenanceLabels } from '../lib/inventory-labels.js'
+import { Empty, PageTitle } from './common.jsx'
 
 const pageSize = 12
 
-function ItemDetail({ item, manager, user, onEdit, onAdd, onExpired, onRequests, Availability }) {
+function ItemDetail({ item, manager, user, onEdit, onAdd, onExpired, onRequests, onChanged, Availability, inventory }) {
+  const { ModelTools, UnitTools } = inventory ?? {}
   return (
     <section className="panel details">
       <div className="section-title">
-        <div><p className="muted">{item.categoryName}</p><h2>{item.name}</h2></div>
-        {manager && <button type="button" className="secondary" onClick={onAdd}>Thêm đơn vị</button>}
+        <div><span className="eyebrow">{item.categoryName}</span><h2>{item.name}</h2></div>
+        {manager && <button type="button" className="secondary" onClick={onAdd}><Plus /> Thêm đơn vị</button>}
       </div>
+      {!!item.tags?.length && <div className="tags">{item.tags.map(tag => <span className="tag" key={tag.id}>#{tag.name}</span>)}</div>}
       {item.guide && <p className="guide">{item.guide}</p>}
+      {ModelTools && <ModelTools item={item} user={user} onExpired={onExpired} onChanged={onChanged} />}
       {Availability && <Availability key={item.id} itemId={item.id} user={user}
         onExpired={onExpired} onRequests={onRequests} />}
+      <h3>Đơn vị thiết bị</h3>
       {!item.units.length && <p className="muted">Mẫu này chưa có đơn vị thiết bị.</p>}
-      {item.units.map(unit => (
-        <article className="unit" key={unit.id}>
-          <div className="section-title">
-            <h3>{unit.code}</h3>
-            <span className="pill" data-state={unit.maintenanceStatus}>{maintenanceLabels[unit.maintenanceStatus]}</span>
-          </div>
-          <p>Tình trạng vật lý: <strong>{conditionLabels[unit.condition]}</strong></p>
-          <h4>Phụ kiện đi kèm</h4>
-          {unit.accessories.length ? <ul className="accessories">
-            {unit.accessories.map(accessory => (
-              <li key={accessory.id}><span>{accessory.name}</span><span>× {accessory.expectedQuantity}</span></li>
-            ))}
-          </ul> : <p className="muted">Không có phụ kiện được khai báo.</p>}
-          {manager && <button type="button" className="secondary" onClick={() => onEdit(unit)}>Sửa {unit.code}</button>}
-        </article>
-      ))}
+      <div className="units">
+        {item.units.map(unit => (
+          <article className="unit" key={unit.id}>
+            <div className="section-title">
+              <h3>{unit.code}</h3>
+              <span className="pill" data-state={unit.maintenanceStatus}>{maintenanceLabels[unit.maintenanceStatus]}</span>
+            </div>
+            <p className="muted">Tình trạng: <strong>{conditionLabels[unit.condition]}</strong></p>
+            {!!unit.components?.length && <p className="row"><span className="pill" data-state="KIT"><Layers size={12} /> Bộ</span>
+              {unit.components.map(part => <span className="tag" key={part.id}>{part.code}</span>)}</p>}
+            {!!unit.partOfKits?.length && <small>Thành phần của bộ {unit.partOfKits.join(', ')}</small>}
+            {unit.accessories.length ? <ul className="accessories">
+              {unit.accessories.map(accessory => (
+                <li key={accessory.id}><span>{accessory.name}</span><span>× {accessory.expectedQuantity}</span></li>
+              ))}
+            </ul> : <small>Không có phụ kiện được khai báo.</small>}
+            {manager && <button type="button" className="secondary small" onClick={() => onEdit(unit)}>Sửa {unit.code}</button>}
+            {UnitTools && <UnitTools unit={unit} user={user} onExpired={onExpired} onChanged={onChanged} />}
+          </article>
+        ))}
+      </div>
     </section>
   )
 }
@@ -130,13 +141,13 @@ export default function Catalog({ user, onExpired, onRequests, Availability, inv
 
   return (
     <>
-      <div className="page-title">
-        <div><h1>{manager ? 'Quản lý kho' : 'Danh mục thiết bị'}</h1><p className="muted">Tìm theo tên mẫu hoặc mã thiết bị.</p></div>
+      <PageTitle eyebrow={manager ? 'Kho' : 'Khám phá'} title={manager ? 'Quản lý kho' : 'Danh mục thiết bị'}
+        description="Tìm theo tên mẫu hoặc mã thiết bị, rồi chọn một mẫu để xem chi tiết.">
         {manager && <button type="button" disabled={!categories.length} onClick={() => {
           setEditor({ kind: 'model' })
           setNotice('')
-        }}>Thêm mẫu thiết bị</button>}
-      </div>
+        }}><Plus /> Thêm mẫu thiết bị</button>}
+      </PageTitle>
       {categoryError && <p className="error" role="alert">{categoryError}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       <div className="catalog-layout">
@@ -158,7 +169,7 @@ export default function Catalog({ user, onExpired, onRequests, Availability, inv
                 <select name="condition"><option value="">Tất cả</option>{Object.entries(conditionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
               </label>
             </div>
-            <button>Tìm đồ</button>
+            <button><Search /> Tìm đồ</button>
           </form>
           {listError ? <p className="error" role="alert">{listError}</p> : listBusy ?
             <p className="muted" role="status">Đang tải danh mục…</p> :
@@ -183,10 +194,12 @@ export default function Catalog({ user, onExpired, onRequests, Availability, inv
             editor?.kind === 'unit' && current ? <UnitForm key={editor.unit?.id ?? 'new'} modelName={current.name} unit={editor.unit}
               save={saveUnit} onCancel={() => setEditor(null)} /> :
               detailError ? <p className="panel error" role="alert">{detailError}</p> :
-                current ? <ItemDetail item={current} manager={manager} user={user}
+                current ? <ItemDetail item={current} manager={manager} user={user} inventory={inventory}
+                  onChanged={() => setRefresh(value => value + 1)}
                   onExpired={onExpired} onRequests={onRequests} Availability={Availability}
                   onEdit={unit => setEditor({ kind: 'unit', unit })} onAdd={() => setEditor({ kind: 'unit' })} /> :
-                  <p className="panel muted" role="status">{selectedId ? 'Đang tải chi tiết…' : 'Chọn một mẫu ở danh mục để xem chi tiết.'}</p>}
+                  selectedId ? <div className="skeleton" role="status" aria-label="Đang tải chi tiết" style={{ minHeight: 320 }} /> :
+                    <Empty icon={PackageSearch}>Chọn một mẫu ở danh mục để xem chi tiết, lịch và phụ kiện.</Empty>}
         </div>
       </div>
     </>

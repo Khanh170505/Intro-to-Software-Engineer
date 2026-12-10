@@ -7,7 +7,8 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "db:migrate": "node --env-file-if-exists=.env src/db/migrate.js",
     "db:seed": "node --env-file-if-exists=.env src/db/seed.js",
-    "test": "node --env-file-if-exists=.env --test"
+    "test": "node --env-file-if-exists=.env --test",
+    "db:seed:demo": "node --env-file-if-exists=.env src/db/seed-demo.js"
   },
   "dependencies": {
     "express": "^5.2.1",

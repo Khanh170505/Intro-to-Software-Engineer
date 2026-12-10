@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { AlarmClock, CalendarClock, CheckCircle2, Image, PackageCheck, RefreshCw, TriangleAlert, User, Wrench } from 'lucide-react'
 import { api, apiUrl } from '../lib/api.js'
-import { localDateTime } from '../lib/borrowing-labels.js'
+import { extensionLabels, incidentLabels, localDateTime } from '../lib/borrowing-labels.js'
+import { Empty, Loading, PageTitle, Pill, Stat } from './common.jsx'
 
 const statusLabels = {
   OPEN: 'Đang mượn', DUE_SOON: 'Sắp đến hạn', OVERDUE: 'Quá hạn',
@@ -22,7 +24,7 @@ function InspectionSummary({ inspection }) {
       </ul>}
       {!!inspection.photoIds.length && <div className="photo-links">
         {inspection.photoIds.map((id, index) => (
-          <a key={id} href={apiUrl('/inspection-photos/' + id)} target="_blank" rel="noreferrer">Ảnh {index + 1}</a>
+          <a key={id} href={apiUrl('/inspection-photos/' + id)} target="_blank" rel="noreferrer"><Image size={15} /> Ảnh {index + 1}</a>
         ))}
       </div>}
     </details>
@@ -51,24 +53,41 @@ function Fine({ loan, Actions, mutate }) {
   )
 }
 
-function LoanCard({ loan, user, manager, onExpired, mutate, ReturnAction, FineActions }) {
+function LoanCard({ loan, user, manager, onExpired, mutate, ReturnAction, FineActions, StudentActions, reload }) {
   return (
     <article className="panel request-card">
       <div className="section-title">
         <h2>#{loan.id} · {loan.itemName} · {loan.unitCode}</h2>
         <span className="pill" data-state={loan.status}>{statusLabels[loan.status]}</span>
       </div>
-      {manager && <p className="muted">Người mượn: {loan.studentName}</p>}
-      <p>Đã giao {localDateTime(loan.checkedOutAt)} · Hạn trả {localDateTime(loan.dueAt)}</p>
-      {loan.closedAt && <p>{loan.outcome === 'LOST' ? 'Đã báo mất' : 'Đã trả'} {localDateTime(loan.closedAt)}</p>}
+      <div className="meta">
+        {manager && <span><User /> {loan.studentName}</span>}
+        <span><PackageCheck /> Giao {localDateTime(loan.checkedOutAt)}</span>
+        <span><CalendarClock /> Hạn trả {localDateTime(loan.dueAt)}</span>
+        {loan.closedAt && <span><CheckCircle2 /> {loan.outcome === 'LOST' ? 'Đã báo mất' : 'Đã trả'} {localDateTime(loan.closedAt)}</span>}
+      </div>
+      {!!loan.extensions?.length && <ul className="list">
+        {loan.extensions.map(item => <li key={item.id}>
+          <AlarmClock size={16} /><span className="grow">Gia hạn đến {localDateTime(item.requestedDueAt)}
+            {item.decisionReason && <small> · {item.decisionReason}</small>}</span>
+          <Pill state={item.status}>{extensionLabels[item.status]}</Pill>
+        </li>)}
+      </ul>}
+      {!!loan.incidents?.length && <ul className="list">
+        {loan.incidents.map(item => <li key={item.id}>
+          <TriangleAlert size={16} /><span className="grow">{item.description}</span>
+          <Pill state={item.status === 'OPEN' ? 'NEEDS_INSPECTION' : item.status}>{incidentLabels[item.status]}</Pill>
+        </li>)}
+      </ul>}
       {loan.inspections.map(record => <InspectionSummary key={record.kind} inspection={record} />)}
       <Fine loan={loan} Actions={FineActions} mutate={mutate} />
       {ReturnAction && <ReturnAction loan={loan} user={user} onExpired={onExpired} mutate={mutate} />}
+      {StudentActions && <StudentActions loan={loan} user={user} onExpired={onExpired} reload={reload} />}
     </article>
   )
 }
 
-export default function Loans({ user, onExpired, manager = false, path, FineActions, ReturnAction }) {
+export default function Loans({ user, onExpired, manager = false, path, FineActions, ReturnAction, StudentActions }) {
   const [data, setData] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const [filter, setFilter] = useState('ALL')
@@ -105,27 +124,32 @@ export default function Loans({ user, onExpired, manager = false, path, FineActi
 
   return (
     <>
-      <div className="page-title">
-        <h1>{roles}</h1>
-        <button type="button" className="secondary" onClick={() => setRefresh(value => value + 1)}>Tải lại</button>
-      </div>
+      <PageTitle eyebrow={manager ? 'Vận hành' : 'Của tôi'} title={roles}
+        description={manager ? 'Lượt đang mượn, sắp đến hạn, quá hạn và đã trả. Nhận trả và ghi khoản phạt tại quầy.' :
+          'Giờ giao, hạn trả, biên bản, gia hạn, báo hỏng và khoản phạt của bạn.'}>
+        <button type="button" className="secondary" onClick={() => setRefresh(value => value + 1)}><RefreshCw /> Tải lại</button>
+      </PageTitle>
       {notice && <p className="notice" role="status">{notice}</p>}
       {data?.error && <p className="error" role="alert">{data.error}</p>}
-      {!data && <p role="status">Đang tải lượt mượn…</p>}
-      {data?.summary && <dl className="loan-stats">
-        {[['Tổng lượt', 'total'], ['Chưa đóng', 'open'], ['Sắp đến hạn', 'dueSoon'], ['Quá hạn', 'overdue'], ['Đã trả', 'returned']].map(([label, key]) => (
-          <div className="panel" key={key}><dt>{label}</dt><dd>{data.summary[key]}</dd></div>
-        ))}
-      </dl>}
+      {!data && <Loading label="Đang tải lượt mượn" />}
+      {data?.summary && <div className="loan-stats">
+        <Stat icon={PackageCheck} label="Tổng lượt" value={data.summary.total} />
+        <Stat icon={Wrench} label="Chưa đóng" value={data.summary.open} tone="info" />
+        <Stat icon={AlarmClock} label="Sắp đến hạn" value={data.summary.dueSoon} tone="warn" />
+        <Stat icon={TriangleAlert} label="Quá hạn" value={data.summary.overdue} tone="danger" />
+        <Stat icon={CheckCircle2} label="Đã trả" value={data.summary.returned} />
+      </div>}
       {rows && <>
-        <label className="loans-filter">Trạng thái<select value={filter} onChange={event => setFilter(event.target.value)}>
-          <option value="ALL">Tất cả</option>
-          {Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-        </select></label>
+        <div className="segmented" role="group" aria-label="Lọc theo trạng thái">
+          {[['ALL', 'Tất cả'], ...Object.entries(statusLabels)].map(([value, label]) => (
+            <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
+          ))}
+        </div>
         <section className="request-list" aria-label={roles}>
           {rows.length ? rows.map(loan => <LoanCard key={loan.id} loan={loan} user={user} manager={manager}
-            onExpired={onExpired} mutate={mutate} FineActions={FineActions} ReturnAction={ReturnAction} />) :
-            <p className="panel muted">Không có lượt mượn phù hợp.</p>}
+            onExpired={onExpired} mutate={mutate} FineActions={FineActions} ReturnAction={ReturnAction}
+            StudentActions={StudentActions} reload={() => setRefresh(value => value + 1)} />) :
+            <Empty>Không có lượt mượn phù hợp.</Empty>}
         </section>
       </>}
     </>
