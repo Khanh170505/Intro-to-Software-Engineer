@@ -48,6 +48,7 @@ export function createPickupRecovery(pool, auth, options = {}) {
 
   router.post('/admin/requests/:id/resolve-unavailable', ...manager, async (request, response) => {
     const id = positiveInt(request.params.id)
+    await expireReservations(pool, clock())
     const saved = await transaction(pool, async client => {
       const row = await lockRequest(client, id)
       if (row.status !== 'APPROVED') conflict('STATE_CONFLICT', 'Chỉ đổi thiết bị cho đơn đã duyệt.')
