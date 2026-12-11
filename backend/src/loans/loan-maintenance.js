@@ -15,7 +15,7 @@ export async function runLoanMaintenance(pool, now = Date.now()) {
        ON CONFLICT (dedupe_key) DO NOTHING`,
       [new Date(now), new Date(now + dayMs)],
     )
-    await client.query('DELETE FROM inspection_photos WHERE inspection_id IS NULL AND uploaded_at <= $1', [new Date(now - dayMs)])
+    await client.query('DELETE FROM inspection_photos WHERE inspection_id IS NULL AND incident_id IS NULL AND uploaded_at <= $1', [new Date(now - dayMs)])
     return result.rowCount
   })
   await runWaitlistMaintenance(pool, now)

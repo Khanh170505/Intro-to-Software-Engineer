@@ -1,3 +1,4 @@
+import { componentsUnreadySql, loanConflictSql, reservedSql } from '../kits.js'
 import { Router } from 'express'
 import { borrowingRange, isBorrowable } from '../borrowing/borrowing-policy.js'
 import { transaction } from '../db/db.js'
@@ -63,10 +64,9 @@ async function eligible(client, studentId, now, policy, excludeOffer = null, exc
 async function availableUnits(client, modelId, pickup, due, now, excludeReservation = null) {
   const { rows } = await client.query(`SELECT u.* FROM inventory_units u WHERE u.item_model_id=$1
     AND u.maintenance_status='READY' AND u.condition IN ('GOOD','WORN')
-    AND NOT EXISTS (SELECT 1 FROM reservations s WHERE s.unit_id=u.id AND s.status IN ('HELD','CONFIRMED')
-      AND ($5::int IS NULL OR s.id<>$5) AND s.slot && tstzrange($2,$3,'[)'))
-    AND NOT EXISTS (SELECT 1 FROM loans l WHERE l.unit_id=u.id AND l.closed_at IS NULL
-      AND (l.due_at < $4 OR l.due_at > $2))
+    AND NOT ${componentsUnreadySql('u.id')}
+    AND NOT ${reservedSql('u.id', '$2', '$3', '$5')}
+    AND NOT ${loanConflictSql('u.id', '$4', '$2')}
     ORDER BY u.code,u.id FOR NO KEY UPDATE OF u`, [modelId, pickup, due, new Date(now), excludeReservation])
   return rows
 }

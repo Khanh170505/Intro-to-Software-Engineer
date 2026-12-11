@@ -15,6 +15,8 @@ export function portalConfig({ path, port, previewPort }) {
       define: { 'import.meta.env.CAMPUSSHARE_API_BASE': JSON.stringify(path) },
       server: { port, strictPort: true, proxy },
       preview: { port: previewPort, strictPort: true, proxy },
+      // Cảnh 3D (three.js) nằm trong chunk tải lười, chỉ tải khi khung hero hiển thị.
+      build: { chunkSizeWarningLimit: 600 },
     }
   })
 }

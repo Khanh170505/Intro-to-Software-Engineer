@@ -1,0 +1,13 @@
+# Phụ thuộc và bản build
+node_modules/
+dist/
+
+# Cấu hình cục bộ và bí mật
+.env
+.env.*
+!.env.example
+.local/
+
+# Tệp hệ thống
+.DS_Store
+*.log

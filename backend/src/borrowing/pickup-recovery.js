@@ -1,3 +1,4 @@
+import { componentsUnreadySql, loanResourcesSql, reservedSql } from '../kits.js'
 import { Router } from 'express'
 import { checkSlot, conflict, expireReservations, getRequest, lockRequest, lockUnit, notify, requireApprovalEligibility } from './borrowing.js'
 import { borrowingRange, isBorrowable, pickupDeadline, requireOpenDesk } from './borrowing-policy.js'
@@ -18,6 +19,7 @@ export function createPickupRecovery(pool, auth, options = {}) {
     await expireReservations(pool, clock())
     await runWaitlistMaintenance(pool, clock())
     const saved = await transaction(pool, async client => {
+      await lockWaitlistScheduler(client)
       const original = await lockRequest(client, id)
       if (original.status !== 'EXPIRED') conflict('STATE_CONFLICT', 'Chỉ lập lại đơn đã quá giờ đến lấy.')
       const now = clock()
@@ -58,7 +60,7 @@ export function createPickupRecovery(pool, auth, options = {}) {
       const row = await lockRequest(client, id)
       if (row.status !== 'APPROVED') conflict('STATE_CONFLICT', 'Chỉ đổi thiết bị cho đơn đã duyệt.')
       const { rows: units } = await client.query(
-        `SELECT u.id, u.maintenance_status, u.condition FROM inventory_units u
+        `SELECT u.id, u.maintenance_status, u.condition, ${componentsUnreadySql('u.id')} AS components_unready FROM inventory_units u
          WHERE u.item_model_id = (SELECT item_model_id FROM inventory_units WHERE id = $1)
          ORDER BY u.id FOR NO KEY UPDATE`, [row.unit_id],
       )
@@ -66,7 +68,7 @@ export function createPickupRecovery(pool, auth, options = {}) {
       const open = await activeLoan(client, original.id)
       const now = clock()
       const policy = await getPolicy(client, options)
-      if (isBorrowable(original) && (!open || (now <= +open.due_at && now < +row.pickup_at))) {
+      if (isBorrowable(original) && !original.components_unready && (!open || (now <= +open.due_at && now < +row.pickup_at))) {
         conflict('STATE_CONFLICT', 'Thiết bị ban đầu vẫn sẵn sàng theo lịch.')
       }
       const pickup = new Date(Math.max(now, +row.pickup_at))
@@ -83,10 +85,9 @@ export function createPickupRecovery(pool, auth, options = {}) {
       if (usableRange) {
         const { rows: [candidate] } = await client.query(
           `SELECT u.id FROM inventory_units u WHERE u.id = ANY($1::int[])
-           AND NOT EXISTS (SELECT FROM loans l WHERE l.unit_id = u.id AND l.closed_at IS NULL
+           AND NOT EXISTS (SELECT FROM loans l WHERE (${loanResourcesSql('u.id')}) AND l.closed_at IS NULL
              AND (l.due_at > $2 OR l.due_at < $4 OR $2 <= $4))
-           AND NOT EXISTS (SELECT FROM reservations s WHERE s.unit_id = u.id
-             AND s.status IN ('CONFIRMED', 'HELD') AND s.slot && tstzrange($2, $3, '[)'))
+           AND NOT ${componentsUnreadySql('u.id')} AND NOT ${reservedSql('u.id', '$2', '$3')}
            ORDER BY u.id LIMIT 1`,
           [units.filter(unit => unit.id !== original.id && isBorrowable(unit)).map(unit => unit.id), pickup, due, new Date(now)],
         )

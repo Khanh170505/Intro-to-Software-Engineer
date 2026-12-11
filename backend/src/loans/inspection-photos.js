@@ -19,7 +19,7 @@ export function createInspectionPhotos(pool, auth, options = {}) {
   const router = Router()
   const clock = options.clock ?? Date.now
 
-  router.post('/admin/inspection-photos', auth.requireSession, auth.requireManager, auth.requirePhotoCsrf,
+  const receive = [
     (request, response, next) => {
       if (!request.is('multipart/form-data')) {
         throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Tải ảnh bằng multipart/form-data.')
@@ -42,13 +42,18 @@ export function createInspectionPhotos(pool, auth, options = {}) {
       )
       response.status(201).json({ photoId: photo.id })
     },
-  )
+  ]
+  router.post('/admin/inspection-photos', auth.requireSession, auth.requireManager, auth.requirePhotoCsrf, ...receive)
+  // Sinh viên đang mượn tải ảnh để đính kèm khi báo hỏng.
+  router.post('/incident-photos', auth.requireSession, auth.requirePhotoCsrf, ...receive)
 
   router.get('/inspection-photos/:id', auth.requireSession, async (request, response) => {
     const { rows: [photo] } = await pool.query(
       `SELECT p.media_type, p.content FROM inspection_photos p
-       JOIN inspections i ON i.id = p.inspection_id JOIN loans l ON l.id = i.loan_id
-       WHERE p.id = $1 AND ($2::boolean OR l.student_id = $3)`,
+       LEFT JOIN inspections i ON i.id = p.inspection_id LEFT JOIN loans l ON l.id = i.loan_id
+       LEFT JOIN incidents d ON d.id = p.incident_id LEFT JOIN loans dl ON dl.id = d.loan_id
+       WHERE p.id = $1 AND (p.inspection_id IS NOT NULL OR p.incident_id IS NOT NULL)
+         AND ($2::boolean OR l.student_id = $3 OR d.reported_by = $3 OR dl.student_id = $3)`,
       [positiveInt(request.params.id), request.auth.role === 'MANAGER', request.auth.id],
     )
     if (!photo) notFound('Không tìm thấy ảnh giao nhận.')
