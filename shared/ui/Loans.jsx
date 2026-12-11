@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { AlarmClock, CalendarClock, CheckCircle2, Image, PackageCheck, RefreshCw, TriangleAlert, User, Wrench } from 'lucide-react'
 import { api, apiUrl } from '../lib/api.js'
 import { incidentLabels, localDateTime } from '../lib/borrowing-labels.js'
+import { useResource } from '../lib/use-resource.js'
 import { Empty, Loading, PageTitle, Pill, Stat } from './common.jsx'
+import Pagination from './Pagination.jsx'
 
 const statusLabels = {
   OPEN: 'Đang mượn', DUE_SOON: 'Sắp đến hạn', OVERDUE: 'Quá hạn',
@@ -82,31 +84,18 @@ function LoanCard({ loan, user, manager, onExpired, mutate, ReturnAction, FineAc
 }
 
 export default function Loans({ user, onExpired, manager = false, path, FineActions, ReturnAction, RenewalAction, StudentActions }) {
-  const [data, setData] = useState(null)
-  const [refresh, setRefresh] = useState(0)
   const [filter, setFilter] = useState('ALL')
+  const [page, setPage] = useState(1)
   const [notice, setNotice] = useState('')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    api(path, { signal: controller.signal }).then(setData).catch(failure => {
-      if (failure.name === 'AbortError') return
-      if (failure.status === 401) onExpired()
-      else setData({ error: failure.message })
-    })
-    return () => controller.abort()
-  }, [path, refresh, onExpired])
+  const { data, error, loading, reload } = useResource(path + '?' + new URLSearchParams({ status: filter, page, pageSize: 20 }), onExpired)
 
   async function mutate(endpoint, body) {
     setNotice('')
     try {
       const result = await api(endpoint, { method: 'POST', body, csrfToken: user.csrfToken })
-      setData(current => current?.items ? ({
-        ...current, items: current.items.map(item => item.id === result.id ? result : item),
-      }) : current)
       setNotice(endpoint.endsWith('/return') ? 'Đã đóng lượt mượn #' + result.id + '.' :
         endpoint.endsWith('/collect') ? 'Đã ghi nhận thu tiền tại quầy.' : 'Đã lưu giá thay thế.')
-      setRefresh(value => value + 1)
+      reload()
     } catch (failure) {
       if (failure.status === 401) onExpired()
       throw failure
@@ -114,18 +103,20 @@ export default function Loans({ user, onExpired, manager = false, path, FineActi
   }
 
   const roles = manager ? 'Theo dõi lượt mượn' : 'Lượt mượn của tôi'
-  const rows = data?.items?.filter(loan => filter === 'ALL' || loan.status === filter)
+  const rows = data?.items
+  const counts = data?.statusCounts ?? {}
+  const countFor = value => counts[value] ?? (value === 'ALL' ? Object.keys(statusLabels).reduce((sum, status) => sum + (counts[status] ?? 0), 0) : 0)
 
   return (
     <>
       <PageTitle eyebrow={manager ? 'Vận hành' : 'Của tôi'} title={roles}
         description={manager ? 'Lượt đang mượn, sắp đến hạn, quá hạn và đã trả. Nhận trả và ghi khoản phạt tại quầy.' :
           'Giờ giao, hạn trả, biên bản, gia hạn, báo hỏng và khoản phạt của bạn.'}>
-        <button type="button" className="secondary" onClick={() => setRefresh(value => value + 1)}><RefreshCw /> Tải lại</button>
+        <button type="button" className="secondary" onClick={reload}><RefreshCw /> Tải lại</button>
       </PageTitle>
       {notice && <p className="notice" role="status">{notice}</p>}
-      {data?.error && <p className="error" role="alert">{data.error}</p>}
-      {!data && <Loading label="Đang tải lượt mượn" />}
+      {error && <p className="error" role="alert">{error}</p>}
+      {loading && <Loading label="Đang tải lượt mượn" />}
       {data?.summary && <div className="loan-stats">
         <Stat icon={PackageCheck} label="Tổng lượt" value={data.summary.total} />
         <Stat icon={Wrench} label="Chưa đóng" value={data.summary.open} tone="info" />
@@ -136,14 +127,15 @@ export default function Loans({ user, onExpired, manager = false, path, FineActi
       {rows && <>
         <div className="segmented" role="group" aria-label="Lọc theo trạng thái">
           {[['ALL', 'Tất cả'], ...Object.entries(statusLabels)].map(([value, label]) => (
-            <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
+            <button type="button" key={value} aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(1) }}>{label} <small>{countFor(value)}</small></button>
           ))}
         </div>
         <section className="request-list" aria-label={roles}>
-          {rows.length ? rows.map(loan => <LoanCard key={loan.id} loan={loan} user={user} manager={manager}
+          {!loading && (rows.length ? rows.map(loan => <LoanCard key={loan.id} loan={loan} user={user} manager={manager}
             onExpired={onExpired} mutate={mutate} FineActions={FineActions} ReturnAction={ReturnAction}
-            RenewalAction={RenewalAction} StudentActions={StudentActions} reload={() => setRefresh(value => value + 1)} />) :
-            <Empty>Không có lượt mượn phù hợp.</Empty>}
+            RenewalAction={RenewalAction} StudentActions={StudentActions} reload={reload} />) :
+            <Empty>Không có lượt mượn phù hợp.</Empty>)}
+          {!loading && !error && <Pagination page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} />}
         </section>
       </>}
     </>

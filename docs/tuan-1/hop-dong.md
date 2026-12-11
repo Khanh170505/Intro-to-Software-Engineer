@@ -72,6 +72,8 @@ erDiagram
 
 Tiền tố `/api/v1`. Các thời điểm dùng ISO 8601 kèm múi giờ. Môi trường triển khai dùng cookie phiên, xác thực và kiểm tra CSRF cho thao tác ghi. Danh sách trả `{ items, total, page, pageSize }`. Lỗi dùng `{ error: { code, message } }`.
 
+Cập nhật 11/12/2026: hợp đồng phân trang và đọc/chưa đọc, nhật ký và outbox đã triển khai qua migration 008. Mặc định API 20 bản ghi, tối đa 100; các mục lịch sử tuần 3–4 bên dưới mô tả phiên bản cũ. Xem [hợp đồng hiện tại và nghiệm thu](../CORRECTNESS_CONTRACT_2026-12-11.md).
+
 | Nhóm | API | Hợp đồng tối thiểu |
 |---|---|---|
 | Phiên | `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` | Đăng nhập bằng `email, password`. Phiên trả `id, displayName, role`. |

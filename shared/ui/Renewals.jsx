@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../lib/api.js'
 import { localDateTime } from '../lib/borrowing-labels.js'
 import { useResource } from '../lib/use-resource.js'
+import Pagination from './Pagination.jsx'
 
 export function RenewalAction({ loan, user, onExpired, onSaved }) {
   const [editing, setEditing] = useState(false)
@@ -50,7 +51,8 @@ function RenewalDecision({ row, save, busy }) {
 }
 
 export default function Renewals({ user, onExpired, manager = false }) {
-  const { data, error, loading, reload } = useResource(manager ? '/admin/renewals' : '/renewals/me', onExpired)
+  const [page, setPage] = useState(1)
+  const { data, error, loading, reload } = useResource((manager ? '/admin/renewals' : '/renewals/me') + '?' + new URLSearchParams({ page, pageSize: 20 }), onExpired)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const [notice, setNotice] = useState('')
@@ -76,14 +78,15 @@ export default function Renewals({ user, onExpired, manager = false }) {
     {notice && <p className="notice" role="status">{notice}</p>}
     {loading && <p role="status">Đang tải yêu cầu gia hạn…</p>}
     <section className="request-list" aria-label="Yêu cầu gia hạn">
-      {data?.items.length === 0 && <p className="panel muted">Chưa có yêu cầu gia hạn.</p>}
-      {data?.items.map(row => <article className="panel request-card" key={row.id}>
+      {!loading && data?.items.length === 0 && <p className="panel muted">Chưa có yêu cầu gia hạn.</p>}
+      {!loading && data?.items.map(row => <article className="panel request-card" key={row.id}>
         <div className="section-title"><h2>Gia hạn #{row.id} · {row.itemName} · {row.unitCode}</h2><span className="pill" data-state={row.status}>{labels[row.status] ?? row.status}</span></div>
         <p>Lượt mượn #{row.loanId}{manager && ' · ' + row.studentName}</p>
         <p>Hạn trả trước khi xét: {localDateTime(row.currentDueAt)}</p><p>Hạn trả đề nghị: <strong>{localDateTime(row.dueAt)}</strong></p>
         {row.reason && <p>Lý do: {row.reason}</p>}
         {manager && <RenewalDecision row={row} busy={busy || loading} save={save} />}
       </article>)}
+      {!loading && !error && data && <Pagination page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} />}
     </section>
   </>
 }

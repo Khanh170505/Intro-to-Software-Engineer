@@ -4,7 +4,7 @@ import { requireOpenDesk } from '../borrowing/borrowing-policy.js'
 import { transaction } from '../db/db.js'
 import { invalid, notFound, object, positiveInt, text } from '../http.js'
 import { dayMs, inspectionInput, lateFeeVnd } from './loan-policy.js'
-import { activeLoan, getLoan, listLoans, loanSummary, lockLoan } from './loan-store.js'
+import { activeLoan, getLoan, loanSummary, lockLoan, paginatedLoans } from './loan-store.js'
 import { lockResources } from '../kits.js'
 import { lockWaitlistScheduler, runWaitlistMaintenance } from '../waitlist/waitlist.js'
 
@@ -108,25 +108,25 @@ export function createLoans(pool, auth, options = {}) {
   })
 
   router.get('/loans/me', auth.requireSession, requireStudent, async (request, response) => {
-    response.json({ items: await listLoans(pool, clock(), request.auth.id) })
+    response.json(await paginatedLoans(pool, clock(), request.query, request.auth.id))
   })
 
-  router.get('/admin/loans', ...manager, async (_request, response) => {
-    response.json({ items: await listLoans(pool, clock()) })
+  router.get('/admin/loans', ...manager, async (request, response) => {
+    response.json(await paginatedLoans(pool, clock(), request.query))
   })
 
   router.get('/admin/dashboard', ...manager, async (_request, response) => {
     response.json({ summary: await loanSummary(pool, clock()) })
   })
 
-  router.get('/admin/reports/loans', ...manager, async (_request, response) => {
+  router.get('/admin/reports/loans', ...manager, async (request, response) => {
     const now = clock()
-    const [summary, items] = await Promise.all([loanSummary(pool, now), listLoans(pool, now)])
-    response.json({ summary, items })
+    const [summary, page] = await Promise.all([loanSummary(pool, now), paginatedLoans(pool, now, request.query)])
+    response.json({ summary, ...page })
   })
 
-  router.get('/admin/reports/overdue', ...manager, async (_request, response) => {
-    response.json({ items: await listLoans(pool, clock(), null, true) })
+  router.get('/admin/reports/overdue', ...manager, async (request, response) => {
+    response.json(await paginatedLoans(pool, clock(), request.query, null, true))
   })
 
   router.post('/admin/loans/:id/return', ...manager, auth.requireCsrf, async (request, response) => {

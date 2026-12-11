@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Layers, PackageSearch, Plus, Search } from 'lucide-react'
-import { api } from '../lib/api.js'
+import { api, apiAllPages } from '../lib/api.js'
 import { conditionLabels, maintenanceLabels } from '../lib/inventory-labels.js'
 import { Empty, PageTitle } from './common.jsx'
 
@@ -64,7 +64,7 @@ export default function Catalog({ user, onExpired, onRequests, onWaitlist, Avail
 
   useEffect(() => {
     const controller = new AbortController()
-    api('/categories', { signal: controller.signal }).then(data => setCategories(data.items)).catch(error => {
+    apiAllPages('/categories', { signal: controller.signal }).then(data => setCategories(data.items)).catch(error => {
       if (error.name === 'AbortError') return
       if (error.status === 401) onExpired()
       else setCategoryError(error.message)

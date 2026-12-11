@@ -4,6 +4,7 @@ import { Router } from 'express'
 import { transaction } from './db/db.js'
 import { HttpError, invalid, notFound, object, positiveInt, text } from './http.js'
 import { runWaitlistMaintenance } from './waitlist/waitlist.js'
+import { paginatedQuery, pagination } from './pagination.js'
 
 const conflict = (code, message) => { throw new HttpError(409, code, message) }
 
@@ -66,18 +67,15 @@ export function createCatalog(pool, auth, options = {}) {
   const catalog = Router()
   const admin = Router()
 
-  catalog.get('/categories', auth.requireSession, async (_request, response) => {
-    const { rows } = await pool.query('SELECT id, name FROM categories ORDER BY name, id')
-    response.json({ items: rows, total: rows.length, page: 1, pageSize: rows.length })
+  catalog.get('/categories', auth.requireSession, async (request, response) => {
+    response.json(await paginatedQuery(pool, 'SELECT id,name FROM categories', [], pagination(request.query), { orderBy: 'name ASC,id ASC' }))
   })
 
   catalog.get('/items', auth.requireSession, async (request, response) => {
     const { q = '', categoryId, condition } = request.query
-    const page = request.query.page === undefined ? 1 : positiveInt(request.query.page, 'Trang', 100000)
-    const pageSize = request.query.pageSize === undefined ? 12 : positiveInt(request.query.pageSize, 'Kích thước trang', 100)
-    const { rows: [result] } = await pool.query(
-      `WITH matching AS (
-         SELECT m.id, m.name, m.guide, c.id AS "categoryId", c.name AS "categoryName", ${tagColumn},
+    const paging = pagination(request.query)
+    const result = await paginatedQuery(pool,
+      `SELECT m.id, m.name, m.guide, c.id AS "categoryId", c.name AS "categoryName", ${tagColumn},
            (SELECT count(*)::int FROM inventory_units u WHERE u.item_model_id = m.id
              AND ($4::boolean OR u.maintenance_status <> 'ARCHIVED')) AS "unitCount"
          FROM item_models m JOIN categories c ON c.id = m.category_id
@@ -89,21 +87,16 @@ export function createCatalog(pool, auth, options = {}) {
            AND ($3::text IS NULL OR EXISTS (
              SELECT 1 FROM inventory_units u WHERE u.item_model_id = m.id
              AND ($4::boolean OR u.maintenance_status <> 'ARCHIVED') AND u.condition = $3
-           ))
-       ), page_rows AS (SELECT * FROM matching ORDER BY name, id LIMIT $5 OFFSET $6)
-       SELECT (SELECT count(*)::int FROM matching) AS total,
-         COALESCE(json_agg(page_rows ORDER BY page_rows.name, page_rows.id), '[]'::json) AS items
-       FROM page_rows`,
+           ))`,
       [
         text(q, 'Từ khóa', 100, false),
         categoryId === undefined ? null : positiveInt(categoryId, 'Loại đồ'),
         condition === undefined ? null : allowed(condition, conditions, 'Tình trạng'),
         request.auth.role === 'MANAGER',
-        pageSize,
-        (page - 1) * pageSize,
       ],
+      paging, { orderBy: 'name ASC,id ASC' },
     )
-    response.json({ ...result, page, pageSize })
+    response.json(result)
   })
 
   catalog.get('/items/:id', auth.requireSession, async (request, response) => {
@@ -122,11 +115,14 @@ export function createCatalog(pool, auth, options = {}) {
   admin.use(auth.requireSession, auth.requireManager, auth.requireCsrf)
   admin.post('/items', async (request, response) => {
     const { name, categoryId, guide = '' } = object(request.body)
-    const { rows: [item] } = await pool.query(
-      `INSERT INTO item_models (name, category_id, guide) VALUES ($1, $2, $3)
-       RETURNING id, name, guide, category_id AS "categoryId"`,
-      [text(name, 'Tên mẫu đồ', 120), positiveInt(categoryId, 'Loại đồ'), text(guide, 'Hướng dẫn', 2000, false)],
-    )
+    const item = await transaction(pool, async client => {
+      const { rows: [created] } = await client.query(
+        `INSERT INTO item_models (name, category_id, guide) VALUES ($1, $2, $3)
+         RETURNING id, name, guide, category_id AS "categoryId"`,
+        [text(name, 'Tên mẫu đồ', 120), positiveInt(categoryId, 'Loại đồ'), text(guide, 'Hướng dẫn', 2000, false)],
+      )
+      return created
+    })
     response.status(201).json(item)
   })
 
@@ -165,6 +161,12 @@ export function createCatalog(pool, auth, options = {}) {
     ]
     const unit = await transaction(pool, async client => {
       await lockWaitlistScheduler(client)
+      if (maintenanceStatus === 'READY') {
+        const { rowCount } = await client.query(
+          "SELECT 1 FROM incidents WHERE unit_id = $1 AND status IN ('OPEN', 'IN_REPAIR') LIMIT 1", [id],
+        )
+        if (rowCount) conflict('UNRESOLVED_INCIDENTS', 'Hoàn tất xử lý tất cả báo hỏng trước khi mở lại thiết bị.')
+      }
       const updated = await client.query(
         `UPDATE inventory_units SET code = COALESCE($2, code), condition = COALESCE($3, condition),
          maintenance_status = COALESCE($4, maintenance_status) WHERE id = $1 RETURNING id`, values,

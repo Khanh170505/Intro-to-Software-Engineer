@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { harness } from '../test-support/harness.js'
+import { photoPng } from '../test-support/image-fixtures.js'
 
 test('loan DTO includes its reported incidents and photos for student, manager and QR consumers', async t => {
   const h = await harness(t)
@@ -21,7 +22,7 @@ test('loan DTO includes its reported incidents and photos for student, manager a
   const loanId = checked.data.id
   const { rows: [photo] } = await h.pool.query(`INSERT INTO inspection_photos(uploaded_by,media_type,content,uploaded_at)
     SELECT student_id,'image/png',$2,'2026-12-14T09:00:00+07:00' FROM loans WHERE id=$1 RETURNING id`,
-  [loanId, Buffer.from('89504e470d0a1a0a', 'hex')])
+  [loanId, photoPng])
   const description = 'Cáp USB không cấp điện cho thiết bị.'
   const reported = await post(`/loans/${loanId}/incidents`, { description, photoIds: [photo.id] }, student)
   assert.equal(reported.status, 201, JSON.stringify(reported.data))

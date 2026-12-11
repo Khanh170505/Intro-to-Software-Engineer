@@ -1,4 +1,4 @@
-import { AlarmClock, BarChart3, ClipboardCheck, LayoutDashboard, PackageOpen, Scale, ScanLine, Users, Warehouse, Wrench } from 'lucide-react'
+import { AlarmClock, BarChart3, ClipboardCheck, History, LayoutDashboard, PackageOpen, Scale, ScanLine, Send, Users, Warehouse, Wrench } from 'lucide-react'
 import Portal from '../../shared/ui/Portal.jsx'
 import Catalog from '../../shared/ui/Catalog.jsx'
 import Requests from '../../shared/ui/Requests.jsx'
@@ -11,6 +11,7 @@ import { ModelTools, UnitTools } from './InventoryTools.jsx'
 import Policy from '../../shared/ui/Policy.jsx'
 import Repairs from './Repairs.jsx'
 import Reports from './Reports.jsx'
+import Operations from './Operations.jsx'
 import RequestActions from './RequestActions.jsx'
 import Qr, { QrBadge } from './Qr.jsx'
 import Waitlist from '../../shared/ui/Waitlist.jsx'
@@ -52,6 +53,8 @@ const sections = [
   },
   { id: 'repairs', group: 'Kho', label: 'Báo hỏng và sửa chữa', icon: Wrench, render: props => <Repairs {...props} /> },
   { id: 'reports', group: 'Quản trị', label: 'Thống kê', icon: BarChart3, render: props => <Reports {...props} /> },
+  { id: 'audit', group: 'Quản trị', label: 'Nhật ký thao tác', icon: History, render: props => <Operations key="audit" {...props} /> },
+  { id: 'outbox', group: 'Quản trị', label: 'Gửi thông báo', icon: Send, render: props => <Operations key="outbox" {...props} outbox /> },
   { id: 'policy', group: 'Quản trị', label: 'Quy định mượn', icon: Scale, render: props => <Policy {...props} manager /> },
 ]
 

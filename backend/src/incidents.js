@@ -3,6 +3,8 @@ import { conflict, requireStudent } from './borrowing/borrowing.js'
 import { transaction } from './db/db.js'
 import { invalid, notFound, object, positiveInt, text } from './http.js'
 import { loanResourcesSql } from './kits.js'
+import { lockWaitlistScheduler } from './waitlist/waitlist.js'
+import { paginatedQuery, pagination, statusFilter } from './pagination.js'
 
 const dayMs = 24 * 60 * 60 * 1000
 const actions = ['START_REPAIR', 'NOTE', 'COMPLETE', 'WRITE_OFF']
@@ -60,6 +62,7 @@ export function createIncidents(pool, auth, options = {}) {
     const loanId = positiveInt(request.params.id)
     const input = reportInput(request.body)
     const saved = await transaction(pool, async client => {
+      await lockWaitlistScheduler(client)
       const { rows: [loan] } = await client.query(
         'SELECT * FROM loans WHERE id = $1 AND student_id = $2 FOR UPDATE', [loanId, request.auth.id],
       )
@@ -74,14 +77,15 @@ export function createIncidents(pool, auth, options = {}) {
   })
 
   router.get('/incidents/me', auth.requireSession, requireStudent, async (request, response) => {
-    const { rows } = await pool.query(incidentQuery + ' WHERE d.reported_by = $1 ORDER BY d.id DESC', [request.auth.id])
-    response.json({ items: rows })
+    response.json(await paginatedQuery(pool, incidentQuery + ' WHERE d.reported_by = $1', [request.auth.id], pagination(request.query),
+      { statuses: statusFilter(request.query, ['OPEN', 'IN_REPAIR', 'RESOLVED', 'WRITTEN_OFF']) }))
   })
 
   router.post('/admin/units/:id/incidents', ...manager, auth.requireCsrf, async (request, response) => {
     const unitId = positiveInt(request.params.id)
     const input = reportInput(request.body)
     const saved = await transaction(pool, async client => {
+      await lockWaitlistScheduler(client)
       const { rows: [unit] } = await client.query('SELECT id FROM inventory_units WHERE id = $1 FOR NO KEY UPDATE', [unitId])
       if (!unit) notFound('Không tìm thấy đơn vị thiết bị.')
       const { rows: [loan] } = await client.query('SELECT id FROM loans WHERE unit_id = $1 AND closed_at IS NULL', [unitId])
@@ -94,11 +98,11 @@ export function createIncidents(pool, auth, options = {}) {
 
   router.get('/admin/incidents', ...manager, async (request, response) => {
     const open = request.query.open === 'true'
-    const { rows } = await pool.query(
-      incidentQuery + ` WHERE (NOT $1::boolean OR d.status IN ('OPEN', 'IN_REPAIR'))
-        ORDER BY CASE WHEN d.status IN ('OPEN', 'IN_REPAIR') THEN 0 ELSE 1 END, d.id DESC LIMIT 200`, [open],
-    )
-    response.json({ items: rows })
+    const statuses = statusFilter(request.query, ['OPEN', 'IN_REPAIR', 'RESOLVED', 'WRITTEN_OFF'])
+    response.json(await paginatedQuery(pool, incidentQuery, [], pagination(request.query), {
+      statuses: open ? (statuses ?? ['OPEN', 'IN_REPAIR']).filter(status => ['OPEN', 'IN_REPAIR'].includes(status)) : statuses,
+      orderBy: "CASE WHEN status IN ('OPEN','IN_REPAIR') THEN 0 ELSE 1 END,id DESC",
+    }))
   })
 
   router.post('/admin/incidents/:id/actions', ...manager, auth.requireCsrf, async (request, response) => {
@@ -110,6 +114,7 @@ export function createIncidents(pool, auth, options = {}) {
       invalid('Chi phí sửa chữa không hợp lệ.')
     }
     const saved = await transaction(pool, async client => {
+      await lockWaitlistScheduler(client)
       const { rows: [incident] } = await client.query('SELECT * FROM incidents WHERE id = $1 FOR UPDATE', [id])
       if (!incident) notFound('Không tìm thấy báo hỏng.')
       if (!['OPEN', 'IN_REPAIR'].includes(incident.status)) conflict('STATE_CONFLICT', 'Báo hỏng đã đóng.')

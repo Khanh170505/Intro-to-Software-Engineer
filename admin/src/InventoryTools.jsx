@@ -6,7 +6,7 @@ import { Pill } from '../../shared/ui/common.jsx'
 
 // Gắn nhãn nhu cầu học tập cho mẫu đồ để sinh viên nhận gợi ý.
 export function ModelTools({ item, user, onExpired, onChanged }) {
-  const { data: tags, reload } = useResource('/tags', onExpired)
+  const { data: tags, reload, loading: tagsLoading, error: tagsError } = useResource('/tags', onExpired, 0, true)
   const { run, busy, error } = useMutation(user, onExpired)
   const [open, setOpen] = useState(false)
   const selected = new Set(item.tags?.map(tag => tag.id))
@@ -33,6 +33,8 @@ export function ModelTools({ item, user, onExpired, onChanged }) {
     <form className="subpanel" onSubmit={save}>
       <strong className="row"><Tags size={16} /> Nhãn nhu cầu cho {item.name}</strong>
       {error && <p className="error" role="alert">{error}</p>}
+      {tagsError && <p className="error" role="alert">{tagsError} <button type="button" className="secondary small" onClick={reload}>Thử lại</button></p>}
+      {tagsLoading && <p role="status">Đang tải nhãn nhu cầu…</p>}
       <div className="tags">
         {tags?.items.map(tag => <label className="check tag" key={tag.id}>
           <input type="checkbox" name="tag" value={tag.id} defaultChecked={selected.has(tag.id)} /> {tag.name}
@@ -40,7 +42,7 @@ export function ModelTools({ item, user, onExpired, onChanged }) {
       </div>
       <label>Thêm nhãn mới<input name="newTag" maxLength="60" placeholder="Ví dụ: Quay thuyết trình" /></label>
       <div className="actions">
-        <button disabled={busy}>Lưu nhãn</button>
+        <button disabled={busy || tagsLoading || Boolean(tagsError)}>Lưu nhãn</button>
         <button type="button" className="secondary" onClick={() => setOpen(false)}>Đóng</button>
       </div>
     </form>

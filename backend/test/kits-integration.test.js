@@ -7,6 +7,7 @@ import { createPool } from '../src/db/db.js'
 import { migrate } from '../src/db/migrate.js'
 import { demoAccounts, seed } from '../src/db/seed.js'
 import { runWaitlistMaintenance } from '../src/waitlist/waitlist.js'
+import { photoPng } from '../test-support/image-fixtures.js'
 
 const database = process.env.TEST_DATABASE_URL
 if (!database) throw new Error('Set TEST_DATABASE_URL to run PostgreSQL kit integration tests.')
@@ -164,7 +165,7 @@ test('checkout snapshots component presence/accessories; return blocks the missi
   body.lines.find(line => line.accessoryId === snap.find(value => value.componentUnitId === part.id).accessoryId).actualQuantity = 0
   const photo = (await pool.query(`INSERT INTO inspection_photos(uploaded_by,media_type,content,uploaded_at)
     VALUES($1,'image/png',$2,$3) RETURNING id`, [manager.id ?? manager.user?.id,
-    Buffer.from('89504e470d0a1a0a', 'hex'), new Date(now)])).rows[0]
+    photoPng, new Date(now)])).rows[0]
   body.photoIds = [photo.id]
   const returned = await post('/admin/loans/' + loan.id + '/return', body, manager)
   assert.equal(returned.status, 200, JSON.stringify(returned.data))
@@ -182,7 +183,7 @@ test('damaged component accessory quarantines its owner; losing the kit marks ev
   body.lines.find(line => line.accessoryId === accessory.accessoryId).damaged = true
   const photo = (await pool.query(`INSERT INTO inspection_photos(uploaded_by,media_type,content,uploaded_at)
     VALUES($1,'image/png',$2,$3) RETURNING id`, [manager.id ?? manager.user?.id,
-    Buffer.from('89504e470d0a1a0a', 'hex'), new Date(now)])).rows[0]
+    photoPng, new Date(now)])).rows[0]
   body.photoIds = [photo.id]
   assert.equal((await post('/admin/loans/' + loan.id + '/return', body, manager)).status, 200)
   assert.equal((await pool.query('SELECT maintenance_status FROM inventory_units WHERE id=$1', [part.id])).rows[0].maintenance_status, 'NEEDS_INSPECTION')

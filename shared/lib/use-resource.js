@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from './api.js'
+import { api, apiAllPages } from './api.js'
 
-export function useResource(path, onExpired, interval = 0) {
+export function useResource(path, onExpired, interval = 0, allPages = false) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -13,10 +13,15 @@ export function useResource(path, onExpired, interval = 0) {
     return () => clearInterval(timer)
   }, [interval, reload])
   useEffect(() => {
+    if (!path) {
+      setLoading(false)
+      return
+    }
     const controller = new AbortController()
     setLoading(true)
     setError('')
-    api(path, { signal: controller.signal }).then(value => {
+    const load = allPages ? apiAllPages : api
+    load(path, { signal: controller.signal }).then(value => {
       if (!controller.signal.aborted) setData(value)
     }).catch(failure => {
       if (failure.name === 'AbortError') return
@@ -24,6 +29,6 @@ export function useResource(path, onExpired, interval = 0) {
       else setError(failure.message)
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [path, onExpired, revision])
+  }, [path, onExpired, revision, allPages])
   return { data, error, loading, reload }
 }

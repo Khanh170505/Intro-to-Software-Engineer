@@ -13,6 +13,8 @@ import { createWaitlist, runWaitlistMaintenance } from './waitlist/waitlist.js'
 import { createIncidents } from './incidents.js'
 import { createRecommendations } from './recommendations.js'
 import { createReports } from './reports.js'
+import { actorContext } from './operations/context.js'
+import { createOperations } from './operations/routes.js'
 
 function createApi(pool, options) {
   const clock = options.clock ?? Date.now
@@ -44,6 +46,7 @@ function createApi(pool, options) {
   router.use(createIncidents(pool, auth, options))
   router.use(createRecommendations(pool, auth, options))
   router.use(createReports(pool, auth, options))
+  router.use(createOperations(pool, auth, options))
   router.use(createBorrowing(pool, auth, options))
   router.use(createInspectionPhotos(pool, auth, options))
   router.use(createLoans(pool, auth, options))
@@ -56,6 +59,7 @@ function createApi(pool, options) {
 export function createApp(pool, options = {}) {
   const app = express()
   app.disable('x-powered-by')
+  app.use(actorContext)
   if (options.trustProxy) app.set('trust proxy', options.trustProxy)
 
   const common = { ...options, loginLimiter: createLoginLimiter() }

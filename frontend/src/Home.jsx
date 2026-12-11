@@ -1,33 +1,25 @@
 import { useState } from 'react'
 import { ArrowRight, BellRing, CalendarClock, ClipboardList, Hourglass, PackageCheck, Search, Sparkles } from 'lucide-react'
-import { api } from '../../shared/lib/api.js'
 import { localDateTime, notificationLabels, vnInput } from '../../shared/lib/borrowing-labels.js'
 import { useResource } from '../../shared/lib/hooks.js'
 import Hero3D from '../../shared/ui/Hero3D.jsx'
 import { Empty, Stat } from '../../shared/ui/common.jsx'
+import Pagination from '../../shared/ui/Pagination.jsx'
 
 function Recommendations({ onExpired, goTo }) {
-  const tagsResource = useResource('/tags', onExpired)
+  const tagsResource = useResource('/tags', onExpired, 0, true)
   const tags = tagsResource.data
-  const [result, setResult] = useState(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [query, setQuery] = useState(null)
+  const [page, setPage] = useState(1)
+  const resultResource = useResource(query ? '/recommendations?' + new URLSearchParams({ ...query, page, pageSize: 20 }) : null, onExpired)
+  const { data: result, error, loading: busy } = resultResource
 
-  async function search(event) {
+  function search(event) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
-    setBusy(true)
-    setError('')
-    try {
-      setResult(await api('/recommendations?' + new URLSearchParams({
-        tagId: values.get('tagId'), pickupAt: vnInput(values.get('pickupAt')), dueAt: vnInput(values.get('dueAt')),
-      })))
-    } catch (failure) {
-      if (failure.status === 401) onExpired()
-      else setError(failure.message)
-    } finally {
-      setBusy(false)
-    }
+    setPage(1)
+    setQuery({ tagId: values.get('tagId'), pickupAt: vnInput(values.get('pickupAt')), dueAt: vnInput(values.get('dueAt')) })
+    resultResource.reload()
   }
 
   return (
@@ -35,7 +27,7 @@ function Recommendations({ onExpired, goTo }) {
       <div className="section-title"><div><span className="eyebrow">Gợi ý</span><h2 className="row"><Sparkles size={18} /> Tìm đồ theo nhu cầu học tập</h2></div></div>
       {tagsResource.error && <p className="error" role="alert">{tagsResource.error} <button type="button" className="secondary small" onClick={tagsResource.reload}>Thử lại</button></p>}
       {tagsResource.loading ? <p role="status">Đang tải nhãn nhu cầu…</p> : !tags?.items.length ? <p className="muted">Quản lý kho chưa gắn nhãn nhu cầu cho thiết bị.</p> :
-        <form className="stack" onSubmit={search} onChange={() => setResult(null)}>
+        <form className="stack" onSubmit={search} onChange={() => setQuery(null)}>
           <label>Nhu cầu
             <select name="tagId" required defaultValue="">
               <option value="" disabled>Chọn nhu cầu, ví dụ quay thuyết trình</option>
@@ -48,13 +40,15 @@ function Recommendations({ onExpired, goTo }) {
           </div>
           <button disabled={busy} style={{ justifySelf: 'start' }}><Search /> Gợi ý thiết bị còn lịch</button>
         </form>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {result && (result.items.length ? <ul className="list">
+      {query && error && <p className="error" role="alert">{error}</p>}
+      {query && busy && <p role="status">Đang tìm thiết bị còn lịch…</p>}
+      {query && !busy && !error && result && <>{result.items.length ? <ul className="list">
         {result.items.map(item => <li key={item.id}>
           <span className="grow"><strong>{item.name}</strong><br /><small>{item.categoryName} · còn {item.units.map(unit => unit.code).join(', ')}</small></span>
           <button type="button" className="secondary small" onClick={() => goTo('catalog')}>Đặt mượn <ArrowRight /></button>
         </li>)}
-      </ul> : <p className="muted">Không có thiết bị phù hợp còn lịch trong khoảng này. Thử khoảng giờ khác hoặc đăng ký chờ trong Danh mục.</p>)}
+      </ul> : <p className="muted">Không có thiết bị phù hợp còn lịch trong khoảng này. Thử khoảng giờ khác hoặc đăng ký chờ trong Danh mục.</p>}
+      <Pagination page={page} pageSize={result.pageSize} total={result.total} onPage={setPage} /></>}
     </section>
   )
 }
@@ -63,12 +57,13 @@ export default function Home({ user, onExpired, goTo }) {
   const requests = useResource('/requests/me', onExpired)
   const waitlist = useResource('/waitlist/me', onExpired)
   const loans = useResource('/loans/me', onExpired)
-  const notes = useResource('/notifications', onExpired)
+  const notes = useResource('/notifications?pageSize=5', onExpired)
   const policyResource = useResource('/policy', onExpired)
   const policy = policyResource.data
   const resources = [requests, waitlist, loans, notes, policyResource]
-  const open = loans.data?.items.filter(loan => !loan.closedAt) ?? []
-  const offers = waitlist.data?.items.filter(entry => entry.status === 'OFFERED') ?? []
+  const loanCounts = loans.data?.statusCounts
+  const openCount = loanCounts ? ['OPEN', 'DUE_SOON', 'OVERDUE'].reduce((sum, status) => sum + (loanCounts[status] ?? 0), 0) : undefined
+  const overdue = (loanCounts?.OVERDUE ?? 0) > 0
 
   return (
     <>
@@ -85,19 +80,19 @@ export default function Home({ user, onExpired, goTo }) {
       {resources.some(resource => resource.error) && <div className="error flow-message" role="alert"><span>Chưa tải được một phần tổng quan: {resources.find(resource => resource.error).error}</span><button type="button" className="secondary small" onClick={() => resources.forEach(resource => resource.reload())}>Thử lại</button></div>}
       <div className="bento">
         <div className="span-3"><Stat icon={ClipboardList} tone="info" label="Đơn chờ duyệt" onClick={() => goTo('requests')}
-          value={requests.data?.items.filter(row => row.status === 'PENDING').length} /></div>
+          value={requests.data ? requests.data.statusCounts?.PENDING ?? 0 : undefined} /></div>
         <div className="span-3"><Stat icon={CalendarClock} label="Đã duyệt, chờ nhận" onClick={() => goTo('requests')}
-          value={requests.data?.items.filter(row => row.status === 'APPROVED').length} /></div>
-        <div className="span-3"><Stat icon={PackageCheck} tone={open.some(loan => loan.status === 'OVERDUE') ? 'danger' : 'warn'} label="Đang mượn"
-          onClick={() => goTo('loans')} value={loans.data ? open.length : undefined} hint={open.some(loan => loan.status === 'OVERDUE') ? 'Có lượt quá hạn' : undefined} /></div>
-        <div className="span-3"><Stat icon={Hourglass} tone="violet" label="Lời mời chờ phản hồi" onClick={() => goTo('waitlist')} value={waitlist.data ? offers.length : undefined} /></div>
+          value={requests.data ? requests.data.statusCounts?.APPROVED ?? 0 : undefined} /></div>
+        <div className="span-3"><Stat icon={PackageCheck} tone={overdue ? 'danger' : 'warn'} label="Đang mượn"
+          onClick={() => goTo('loans')} value={openCount} hint={overdue ? 'Có lượt quá hạn' : undefined} /></div>
+        <div className="span-3"><Stat icon={Hourglass} tone="violet" label="Lời mời chờ phản hồi" onClick={() => goTo('waitlist')} value={waitlist.data ? waitlist.data.statusCounts?.OFFERED ?? 0 : undefined} /></div>
         <Recommendations onExpired={onExpired} goTo={goTo} />
         <section className="panel stack span-5">
-          <div className="section-title"><h2 className="row"><BellRing size={18} /> Thông báo mới</h2>
+          <div className="section-title"><h2 className="row"><BellRing size={18} /> Thông báo mới{notes.data && <small>{notes.data.unreadCount} chưa đọc</small>}</h2>
             <button type="button" className="ghost small" onClick={() => goTo('requests')}>Xem tất cả</button></div>
           {!notes.data?.items.length ? <Empty icon={BellRing}>Chưa có thông báo.</Empty> :
-            <ul className="list">{notes.data.items.slice(0, 5).map(item => <li key={item.id}>
-              <span className="grow"><strong>{(item.requestId ? 'Đơn #' + item.requestId + ' · ' : item.loanId ? 'Lượt mượn #' + item.loanId + ' · ' : '') + (notificationLabels[item.type] ?? item.type)}</strong><br /><small>{item.unitCode} · {localDateTime(item.createdAt)}</small></span>
+            <ul className="list">{notes.data.items.map(item => <li key={item.id} data-unread={!item.readAt}>
+              <span className="grow"><strong>{(item.requestId ? 'Đơn #' + item.requestId + ' · ' : item.loanId ? 'Lượt mượn #' + item.loanId + ' · ' : '') + (notificationLabels[item.type] ?? item.type)}</strong><br /><small>{item.unitCode} · {localDateTime(item.createdAt)} · {item.readAt ? 'Đã đọc' : 'Chưa đọc'}</small></span>
             </li>)}</ul>}
         </section>
         {policy && <section className="panel span-12">

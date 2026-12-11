@@ -6,8 +6,12 @@ import { activeLoan, requireNoOverdue } from '../loans/loan-store.js'
 import { getPolicy } from '../policy/policy.js'
 import { componentsUnreadySql, loanResourcesSql, overdueSql, reservedSql, lockResources } from '../kits.js'
 import { lockWaitlistScheduler, runWaitlistMaintenance } from '../waitlist/waitlist.js'
+import { queueNotification } from '../operations/outbox.js'
+import { asSystem } from '../operations/context.js'
+import { paginatedQuery, pagination, statusFilter } from '../pagination.js'
 
 const requestStatuses = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'CHECKED_OUT', 'RETURNED']
+const requestGroups = { DONE: ['REJECTED', 'CANCELLED', 'EXPIRED', 'RETURNED'] }
 const requestColumns = `r.id, r.unit_id AS "unitId", u.code AS "unitCode", m.name AS "itemName",
   r.pickup_at AS "pickupAt", r.due_at AS "dueAt", r.pickup_location AS "pickupLocation",
   r.status, r.decision_reason AS "decisionReason", r.created_at AS "createdAt",
@@ -31,6 +35,13 @@ export function requireStudent(request, _response, next) {
 }
 
 export async function expireReservations(pool, now) {
+  return asSystem(() => transaction(pool, client => expireReservationsInTransaction(client, now)))
+}
+
+// Caller owns a system transaction; all expiry writers take the same scheduler
+// lock before request/reservation row locks, including HTTP-triggered sweeps.
+export async function expireReservationsInTransaction(pool, now) {
+  await lockWaitlistScheduler(pool)
   await pool.query(`WITH expired AS (
     UPDATE borrow_requests r SET status='EXPIRED' WHERE r.status='PENDING' AND EXISTS (
       SELECT 1 FROM reservations s WHERE s.request_id=r.id AND s.status='HELD' AND s.expires_at <= $1
@@ -88,11 +99,8 @@ export async function checkSlot(client, unitId, pickup, due) {
 }
 
 export async function notify(client, request, type, event = '') {
-  await client.query(
-    `INSERT INTO notifications (user_id, request_id, type, dedupe_key) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (dedupe_key) DO NOTHING`,
-    [request.student_id, request.id, type, type + ':' + request.id + (event ? ':' + event : '')],
-  )
+  await queueNotification(client, { userId: request.student_id, requestId: request.id, type,
+    dedupeKey: type + ':' + request.id + (event ? ':' + event : '') })
 }
 
 export async function requireApprovalEligibility(client, studentId, now, policy = null, ownRequestId = null) {
@@ -167,9 +175,10 @@ export function createBorrowing(pool, auth, options = {}) {
   })
 
   router.get('/requests/me', ...student, async (request, response) => {
+    const paging = pagination(request.query)
+    const statuses = statusFilter({ status: request.query.filter ?? request.query.status }, requestStatuses, requestGroups)
     await maintain()
-    const { rows } = await pool.query(requestQuery + ' WHERE r.student_id = $1 ORDER BY r.id DESC', [request.auth.id])
-    response.json({ items: rows })
+    response.json(await paginatedQuery(pool, requestQuery + ' WHERE r.student_id = $1', [request.auth.id], paging, { statuses }))
   })
 
   router.post('/requests/:id/cancel', ...student, auth.requireCsrf, async (request, response) => {
@@ -188,20 +197,19 @@ export function createBorrowing(pool, auth, options = {}) {
   })
 
   router.get('/admin/requests', ...manager, async (request, response) => {
+    const paging = pagination(request.query)
+    const statuses = statusFilter({ status: request.query.filter ?? request.query.status }, requestStatuses, requestGroups)
+    if (request.query.sort !== undefined && request.query.sort !== 'pickup') invalid('Thứ tự không hợp lệ.')
     await maintain()
-    const status = request.query.status
-    if (status !== undefined && !requestStatuses.includes(status)) invalid('Trạng thái yêu cầu không hợp lệ.')
-    const { rows } = await pool.query(
+    response.json(await paginatedQuery(pool,
       `SELECT ${requestColumns}, x.display_name AS "studentName",
        (r.status = 'APPROVED' AND (u.maintenance_status <> 'READY' OR u.condition NOT IN ('GOOD', 'WORN')
          OR ${componentsUnreadySql('u.id')}
          OR EXISTS (SELECT 1 FROM loans l WHERE l.closed_at IS NULL AND (${loanResourcesSql('u.id')})
-           AND ($2 > l.due_at OR $2 >= r.pickup_at)))) AS affected ${requestFrom}
-       JOIN users x ON x.id = r.student_id WHERE ($1::text IS NULL OR r.status = $1)
-       ORDER BY CASE WHEN r.status = 'PENDING' THEN 0 ELSE 1 END, r.id DESC`,
-      [status ?? null, new Date(clock())],
-    )
-    response.json({ items: rows })
+           AND ($1 > l.due_at OR $1 >= r.pickup_at)))) AS affected ${requestFrom}
+       JOIN users x ON x.id = r.student_id`, [new Date(clock())], paging,
+      { statuses, orderBy: request.query.sort === 'pickup' ? '"pickupAt" ASC,id ASC' : "CASE WHEN status='PENDING' THEN 0 ELSE 1 END,id DESC" },
+    ))
   })
 
   router.post('/admin/requests/:id/approve', ...manager, auth.requireCsrf, async (request, response) => {
@@ -264,9 +272,10 @@ export function createBorrowing(pool, auth, options = {}) {
   })
 
   router.get('/notifications', ...student, async (request, response) => {
+    const paging = pagination(request.query)
     await maintain()
-    const { rows } = await pool.query(
-      `SELECT n.id, n.type, n.created_at AS "createdAt", n.request_id AS "requestId",
+    response.json(await paginatedQuery(pool,
+      `SELECT n.id, n.type, n.created_at AS "createdAt", n.read_at AS "readAt", n.request_id AS "requestId",
          n.entry_id AS "entryId", n.offer_id AS "offerId", n.payload,
          r.pickup_location AS "pickupLocation", COALESCE(r.pickup_at::text,n.payload->>'pickupAt') AS "pickupAt",
          COALESCE(r.due_at::text,n.payload->>'dueAt') AS "dueAt", n.payload->>'replyBy' AS "replyBy", n.payload->>'itemName' AS "itemName",
@@ -274,10 +283,24 @@ export function createBorrowing(pool, auth, options = {}) {
          COALESCE(l.due_at, r.due_at) AS "currentDueAt", COALESCE(u.code,n.payload->>'unitCode') AS "unitCode"
        FROM notifications n LEFT JOIN borrow_requests r ON r.id = n.request_id
        LEFT JOIN inventory_units u ON u.id = r.unit_id
-       LEFT JOIN loans l ON l.request_id = r.id WHERE n.user_id = $1
-       ORDER BY n.id DESC`, [request.auth.id],
-    )
-    response.json({ items: rows })
+       LEFT JOIN loans l ON l.request_id = r.id WHERE n.user_id = $1`, [request.auth.id], paging,
+      { orderBy: '"createdAt" DESC,id DESC' },
+    ))
+  })
+
+  router.patch('/notifications/:id', ...student, auth.requireCsrf, async (request, response) => {
+    const id = positiveInt(request.params.id)
+    const { read } = object(request.body)
+    if (typeof read !== 'boolean') invalid('Trạng thái đã đọc phải là boolean.')
+    const saved = await transaction(pool, async client => {
+      const { rows: [notification] } = await client.query(
+        `UPDATE notifications SET read_at=CASE WHEN $3::boolean THEN COALESCE(read_at,$4::timestamptz) ELSE NULL END
+         WHERE id=$1 AND user_id=$2 RETURNING id,read_at AS "readAt"`, [id, request.auth.id, read, new Date(clock())],
+      )
+      if (!notification) notFound('Không tìm thấy thông báo.')
+      return notification
+    })
+    response.json(saved)
   })
 
   return router

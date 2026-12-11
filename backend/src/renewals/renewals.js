@@ -7,6 +7,7 @@ import { lockLoan, requireNoOverdue } from '../loans/loan-store.js'
 import { getPolicy } from '../policy/policy.js'
 import { lockWaitlistScheduler } from '../waitlist/waitlist.js'
 import { componentsUnreadySql, lockResources, resourceIdsSql } from '../kits.js'
+import { paginatedQuery, pagination, statusFilter } from '../pagination.js'
 
 const renewalQuery = `SELECT e.id, e.loan_id AS "loanId", m.name AS "itemName", u.code AS "unitCode",
   s.display_name AS "studentName", e.current_due_at AS "currentDueAt", e.due_at AS "dueAt",
@@ -64,12 +65,12 @@ export function createRenewals(pool, auth, options = {}) {
   const manager = [auth.requireSession, auth.requireManager]
 
   router.get('/renewals/me', ...student, async (request, response) => {
-    const { rows } = await pool.query(renewalQuery + ' WHERE l.student_id = $1 ORDER BY e.id DESC', [request.auth.id])
-    response.json({ items: rows })
+    response.json(await paginatedQuery(pool, renewalQuery + ' WHERE l.student_id = $1', [request.auth.id], pagination(request.query),
+      { statuses: statusFilter(request.query, ['PENDING', 'APPROVED', 'REJECTED']) }))
   })
-  router.get('/admin/renewals', ...manager, async (_request, response) => {
-    const { rows } = await pool.query(renewalQuery + ' ORDER BY e.id DESC')
-    response.json({ items: rows })
+  router.get('/admin/renewals', ...manager, async (request, response) => {
+    response.json(await paginatedQuery(pool, renewalQuery, [], pagination(request.query),
+      { statuses: statusFilter(request.query, ['PENDING', 'APPROVED', 'REJECTED']) }))
   })
   router.post('/loans/:id/renewals', ...student, auth.requireCsrf, async (request, response) => {
     const loanId = positiveInt(request.params.id)

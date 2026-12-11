@@ -52,7 +52,7 @@ export default function StudentLoanActions({ loan, user, onExpired, reload }) {
     {editing ? <form className="subpanel" onSubmit={reportIssue}>
       <label>Mô tả hư hỏng<textarea name="description" rows="3" maxLength="2000" required disabled={busy} placeholder="Ví dụ: cảm biến không đọc được giá trị" /></label>
       <label>Ảnh minh họa (tùy chọn)<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onChange={() => uploaded.current.clear()} /></label>
-      <small>JPEG, PNG hoặc WebP · tối đa 3 ảnh, 5 MB mỗi ảnh.</small>
+      <small>JPEG, PNG tĩnh hoặc WebP · tối đa 3 ảnh, 5 MB mỗi ảnh và 16 triệu điểm ảnh sau giải nén.</small>
       <div className="actions">
         <button disabled={busy}>{busy ? 'Đang gửi…' : 'Gửi báo hỏng'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => { setEditing(false); setError('') }}>Đóng</button>

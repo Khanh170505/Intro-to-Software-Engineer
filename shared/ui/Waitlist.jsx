@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { localDateTime, requestLabels } from '../lib/borrowing-labels.js'
 import { useResource } from '../lib/use-resource.js'
+import Pagination from './Pagination.jsx'
 
 const labels = { WAITING: 'Đang chờ', OFFERED: 'Có lời mời', ACCEPTED: 'Đã nhận lời', DECLINED: 'Đã từ chối', CANCELLED: 'Đã hủy', EXPIRED: 'Đã hết cơ hội', FULFILLED: 'Đã tạo đơn', INELIGIBLE: 'Không đủ điều kiện', PENDING: 'Đang giữ chỗ', ACTIVE: 'Đang giữ chỗ', INVALIDATED: 'Đã nhả giữ chỗ', REVOKED: 'Lời mời không còn đủ điều kiện' }
 
 export default function Waitlist({ user, onExpired, manager = false, goTo }) {
-  const { data, error, loading, reload } = useResource(manager ? '/admin/waitlist' : '/waitlist/me', onExpired, 60000)
+  const [page, setPage] = useState(1)
+  const { data, error, loading, reload } = useResource((manager ? '/admin/waitlist' : '/waitlist/me') + '?' + new URLSearchParams({ page, pageSize: 20 }), onExpired, 60000)
   const [busy, setBusy] = useState(null)
   const [failure, setFailure] = useState('')
   const [notice, setNotice] = useState('')
@@ -38,8 +40,8 @@ export default function Waitlist({ user, onExpired, manager = false, goTo }) {
     {notice && <div className="notice flow-message" role="status"><span>{notice}</span>{!manager && <button type="button" className="secondary" onClick={() => goTo('requests')}>Xem đơn của tôi</button>}</div>}
     {loading && <p role="status">Đang cập nhật hàng chờ…</p>}
     <section className="request-list" aria-label="Danh sách hàng chờ">
-      {data?.items.length === 0 && <p className="panel muted">Chưa có mục trong hàng chờ.{!manager && ' Vào danh mục, kiểm tra lịch và đăng ký khi không có bộ phù hợp.'}</p>}
-      {data?.items.map(row => {
+      {!loading && data?.items.length === 0 && <p className="panel muted">Chưa có mục trong hàng chờ.{!manager && ' Vào danh mục, kiểm tra lịch và đăng ký khi không có bộ phù hợp.'}</p>}
+      {!loading && data?.items.map(row => {
         const offer = row.offer
         const liveOffer = offer && ['OFFERED', 'PENDING', 'ACTIVE'].includes(offer.status) && ['OFFERED', 'WAITING'].includes(row.status)
         const expired = offer && now >= new Date(offer.replyBy).getTime()
@@ -62,6 +64,7 @@ export default function Waitlist({ user, onExpired, manager = false, goTo }) {
           {!manager && (['WAITING', 'OFFERED'].includes(row.status) || (row.status === 'ACCEPTED' && ['PENDING', 'APPROVED'].includes(row.requestStatus))) && <div><button type="button" className="secondary" disabled={busy !== null || loading} onClick={() => act(row, 'CANCEL')}>{busy === row.id ? 'Đang xử lý…' : row.status === 'ACCEPTED' ? 'Hủy đăng ký và đơn từ lời mời' : 'Hủy đăng ký hàng chờ'}</button></div>}
         </article>
       })}
+      {!loading && !error && data && <Pagination page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} />}
     </section>
   </>
 }

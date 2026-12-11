@@ -34,7 +34,8 @@ export function createReports(pool, auth, options = {}) {
     const [usage, onTime, unmet, incidents, daily] = await Promise.all([
       pool.query(
         `SELECT m.id, m.name, count(l.id) FILTER (WHERE l.checked_out_at >= $1 AND l.checked_out_at < $2)::int AS loans,
-           COALESCE(round(sum(extract(epoch FROM (LEAST(COALESCE(l.closed_at, $3), $2) - GREATEST(l.checked_out_at, $1))) / 3600)::numeric, 1), 0)::float AS "usageHours"
+           COALESCE(round(sum(GREATEST(extract(epoch FROM (LEAST(COALESCE(l.closed_at, $3), $2, $3) - GREATEST(l.checked_out_at, $1))) / 3600, 0))
+             FILTER (WHERE l.id IS NOT NULL)::numeric, 1), 0)::float AS "usageHours"
          FROM item_models m LEFT JOIN inventory_units u ON u.item_model_id = m.id
          LEFT JOIN loans l ON l.unit_id = u.id AND l.checked_out_at < $2::timestamptz AND l.checked_out_at <= $3::timestamptz AND COALESCE(l.closed_at, $3) >= $1
          GROUP BY m.id ORDER BY loans DESC, m.name`, [from, end, new Date(now)],

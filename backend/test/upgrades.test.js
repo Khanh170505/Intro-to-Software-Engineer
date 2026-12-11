@@ -12,6 +12,7 @@ import { createPool } from '../src/db/db.js'
 import { migrate } from '../src/db/migrate.js'
 import { demoAccounts, seed } from '../src/db/seed.js'
 import { seedDemo } from '../src/db/seed-demo.js'
+import { photoPng } from '../test-support/image-fixtures.js'
 
 const database = process.env.TEST_DATABASE_URL
 if (!database) throw new Error('Đặt TEST_DATABASE_URL trước khi chạy kiểm thử API.')
@@ -94,9 +95,6 @@ async function setUnit(id, body) {
   assert.equal(result.status, 200, JSON.stringify(result.data))
   return result.data
 }
-const photoPng = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCnsAAAAASUVORK5CYII=', 'base64',
-)
 async function upload(path, session) {
   const form = new FormData()
   form.append('file', new Blob([photoPng], { type: 'image/png' }), 'evidence.png')

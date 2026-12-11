@@ -4,6 +4,9 @@ import { borrowingRange, isBorrowable } from '../borrowing/borrowing-policy.js'
 import { transaction } from '../db/db.js'
 import { HttpError, invalid, notFound, object, positiveInt } from '../http.js'
 import { getPolicy } from '../policy/policy.js'
+import { queueNotification } from '../operations/outbox.js'
+import { asSystem } from '../operations/context.js'
+import { paginatedQuery, pagination, statusFilter } from '../pagination.js'
 
 const dayMs = 86400000
 const liveEntries = ['WAITING', 'OFFERED', 'ACCEPTED']
@@ -88,14 +91,15 @@ function offeredRange(entry, now, policy) {
 }
 
 async function notifyOffer(client, entry, offer, type) {
-  await client.query(`INSERT INTO notifications(user_id,request_id,entry_id,offer_id,type,dedupe_key,payload)
-    SELECT $1,$2,$3,$4::int,$5::text,$5::text||':'||($4::int)::text,
+  const { rows: [data] } = await client.query(`SELECT
       jsonb_build_object('pickupAt',o.pickup_at,'dueAt',o.due_at,'replyBy',o.reply_by,
         'unitCode',u.code,'itemName',m.name)
+      AS payload
     FROM waitlist_offers o JOIN reservations s ON s.id=o.reservation_id
     JOIN inventory_units u ON u.id=s.unit_id JOIN item_models m ON m.id=u.item_model_id
-    WHERE o.id=$4::int ON CONFLICT(dedupe_key) DO NOTHING`,
-  [entry.student_id, offer.request_id ?? null, entry.id, offer.id, type])
+    WHERE o.id=$1`, [offer.id])
+  await queueNotification(client, { userId: entry.student_id, requestId: offer.request_id ?? null,
+    entryId: entry.id, offerId: offer.id, type, dedupeKey: type + ':' + offer.id, payload: data.payload })
 }
 
 async function finishOffer(client, entry, offer, offerStatus, entryStatus, type) {
@@ -186,7 +190,7 @@ async function maintain(client, now) {
 }
 
 export async function runWaitlistMaintenance(pool, now = Date.now()) {
-  return transaction(pool, client => maintain(client, now))
+  return asSystem(() => transaction(pool, client => maintain(client, now)))
 }
 
 export function createWaitlist(pool, auth, options = {}) {
@@ -219,12 +223,17 @@ export function createWaitlist(pool, auth, options = {}) {
   })
 
   router.get('/waitlist/me', ...student, async (request, response) => {
+    const paging = pagination(request.query)
+    const statuses = statusFilter(request.query, ['WAITING', 'OFFERED', 'ACCEPTED', 'DECLINED', 'CANCELLED', 'EXPIRED'])
     await runWaitlistMaintenance(pool, clock)
-    response.json({ items: (await pool.query(entrySelect + ' WHERE e.student_id=$1 ORDER BY e.created_at,e.id', [request.auth.id])).rows })
+    response.json(await paginatedQuery(pool, entrySelect + ' WHERE e.student_id=$1', [request.auth.id], paging,
+      { statuses, orderBy: '"createdAt" ASC,id ASC' }))
   })
-  router.get('/admin/waitlist', ...manager, async (_request, response) => {
+  router.get('/admin/waitlist', ...manager, async (request, response) => {
+    const paging = pagination(request.query)
+    const statuses = statusFilter(request.query, ['WAITING', 'OFFERED', 'ACCEPTED', 'DECLINED', 'CANCELLED', 'EXPIRED'])
     await runWaitlistMaintenance(pool, clock)
-    response.json({ items: (await pool.query(entrySelect + ' ORDER BY e.created_at,e.id')).rows })
+    response.json(await paginatedQuery(pool, entrySelect, [], paging, { statuses, orderBy: '"createdAt" ASC,id ASC' }))
   })
 
   router.post('/waitlist/:id/cancel', ...student, auth.requireCsrf, async (request, response) => {

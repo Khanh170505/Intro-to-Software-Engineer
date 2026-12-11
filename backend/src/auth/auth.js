@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { HttpError, invalid, object, text } from '../http.js'
 import { verifyPassword } from './password.js'
+import { setActor } from '../operations/context.js'
 
 const sessionMs = 8 * 60 * 60 * 1000
 const tokenPattern = /^[a-f0-9]{64}$/
@@ -70,6 +71,7 @@ export function createAuth(pool, {
     if (!rows.length) throw unauthorized()
     requirePortalRole(rows[0])
     request.auth = { ...rows[0], hash }
+    setActor(request.auth.id)
     next()
   }
 

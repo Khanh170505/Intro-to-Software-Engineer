@@ -83,13 +83,16 @@ export function createPickupRecovery(pool, auth, options = {}) {
 
       let replacement
       if (usableRange) {
+        const { rows: [reservation] } = await client.query(
+          "SELECT id FROM reservations WHERE request_id = $1 AND parent_reservation_id IS NULL AND status = 'CONFIRMED'", [id],
+        )
         const { rows: [candidate] } = await client.query(
           `SELECT u.id FROM inventory_units u WHERE u.id = ANY($1::int[])
            AND NOT EXISTS (SELECT FROM loans l WHERE (${loanResourcesSql('u.id')}) AND l.closed_at IS NULL
              AND (l.due_at > $2 OR l.due_at < $4 OR $2 <= $4))
-           AND NOT ${componentsUnreadySql('u.id')} AND NOT ${reservedSql('u.id', '$2', '$3')}
+           AND NOT ${componentsUnreadySql('u.id')} AND NOT ${reservedSql('u.id', '$2', '$3', '$5')}
            ORDER BY u.id LIMIT 1`,
-          [units.filter(unit => unit.id !== original.id && isBorrowable(unit)).map(unit => unit.id), pickup, due, new Date(now)],
+          [units.filter(unit => unit.id !== original.id && isBorrowable(unit)).map(unit => unit.id), pickup, due, new Date(now), reservation?.id ?? null],
         )
         replacement = candidate
       }

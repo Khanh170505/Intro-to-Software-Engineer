@@ -5,6 +5,7 @@ import { incidentLabels, localDateTime, repairActionLabels } from '../../shared/
 import { maintenanceLabels } from '../../shared/lib/inventory-labels.js'
 import { useMutation, useResource } from '../../shared/lib/hooks.js'
 import { Empty, Loading, PageTitle, Pill } from '../../shared/ui/common.jsx'
+import Pagination from '../../shared/ui/Pagination.jsx'
 
 function Actions({ incident, user, onExpired, done }) {
   const { run, busy, error } = useMutation(user, onExpired)
@@ -40,15 +41,16 @@ function Actions({ incident, user, onExpired, done }) {
 
 export default function Repairs({ user, onExpired }) {
   const [openOnly, setOpenOnly] = useState(true)
-  const { data, error, loading, reload } = useResource('/admin/incidents?open=' + openOnly, onExpired)
+  const [page, setPage] = useState(1)
+  const { data, error, loading, reload } = useResource('/admin/incidents?' + new URLSearchParams({ open: openOnly, page, pageSize: 20 }), onExpired)
   return (
     <>
       <PageTitle eyebrow="Kho" title="Báo hỏng và sửa chữa" description="Báo hỏng từ sinh viên hoặc quản lý. Đồ hỏng bị loại khỏi kết quả đặt mới; lịch đã duyệt bị ảnh hưởng hiện cảnh báo ở mục Duyệt yêu cầu để đổi đồ hoặc hủy có thông báo.">
         <button type="button" className="secondary" onClick={reload}><RefreshCw /> Tải lại</button>
       </PageTitle>
       <div className="segmented" role="group">
-        <button type="button" aria-pressed={openOnly} onClick={() => setOpenOnly(true)}>Đang xử lý</button>
-        <button type="button" aria-pressed={!openOnly} onClick={() => setOpenOnly(false)}>Tất cả</button>
+        <button type="button" aria-pressed={openOnly} onClick={() => { setOpenOnly(true); setPage(1) }}>Đang xử lý</button>
+        <button type="button" aria-pressed={!openOnly} onClick={() => { setOpenOnly(false); setPage(1) }}>Tất cả</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {loading ? <Loading /> : !data?.items.length ? <Empty icon={Wrench}>Không có báo hỏng cần xử lý.</Empty> :
@@ -77,6 +79,7 @@ export default function Repairs({ user, onExpired }) {
             </article>
           ))}
         </section>}
+      {!loading && !error && data && <Pagination page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} />}
     </>
   )
 }

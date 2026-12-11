@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Bell, CalendarClock, ClipboardList, Layers, MapPin, RefreshCw, User, Users } from 'lucide-react'
 import { api } from '../lib/api.js'
 import { localDateTime, requestLabels } from '../lib/borrowing-labels.js'
+import { useResource } from '../lib/use-resource.js'
 import { Empty, Loading, PageTitle } from './common.jsx'
+import Pagination from './Pagination.jsx'
 
 const filters = { ALL: 'Tất cả', PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', CHECKED_OUT: 'Đang mượn', DONE: 'Đã kết thúc' }
 
-function Notification({ item }) {
+function Notification({ item, onRead, busy }) {
   const labels = {
     REQUEST_APPROVED: 'đã được duyệt', REQUEST_REJECTED: 'đã bị từ chối',
     REQUEST_SUBSTITUTED: 'đã được đổi thiết bị', REQUEST_UNAVAILABLE: 'đã hủy do thiết bị chưa sẵn sàng',
@@ -23,8 +25,15 @@ function Notification({ item }) {
     RENEWAL_REJECTED: 'đã bị từ chối gia hạn',
   }
   return (
-    <li>
+    <li data-unread={!item.readAt}>
+      <div className="section-title">
+        <span className="pill" data-state={item.readAt ? 'RETURNED' : 'PENDING'}>{item.readAt ? 'Đã đọc' : 'Chưa đọc'}</span>
+        <button type="button" className="ghost small" disabled={busy} onClick={() => onRead(item)}>
+          {item.readAt ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'}
+        </button>
+      </div>
       <strong>{item.requestId ? 'Yêu cầu #' + item.requestId : item.loanId ? 'Lượt mượn #' + item.loanId : 'Hàng chờ'} · {labels[item.type] ?? item.type}</strong>
+      <p className="muted"><small>{localDateTime(item.createdAt)}</small></p>
       {['REQUEST_APPROVED', 'REQUEST_SUBSTITUTED'].includes(item.type) &&
         <p>Nhận {item.unitCode} tại {item.pickupLocation} lúc {localDateTime(item.pickupAt)}. Hạn trả {localDateTime(item.dueAt)}.</p>}
       {['REQUEST_REJECTED', 'REQUEST_UNAVAILABLE'].includes(item.type) && <p>{item.decisionReason}</p>}
@@ -37,37 +46,34 @@ function Notification({ item }) {
   )
 }
 
-function matches(row, filter) {
-  if (filter === 'ALL') return true
-  if (filter === 'DONE') return ['REJECTED', 'CANCELLED', 'EXPIRED', 'RETURNED'].includes(row.status)
-  return row.status === filter
-}
-
 export default function Requests({ user, onExpired, manager = false, endpoint, Actions }) {
-  const [data, setData] = useState(null)
-  const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [filter, setFilter] = useState(manager ? 'PENDING' : 'ALL')
+  const [page, setPage] = useState(1)
+  const [notificationPage, setNotificationPage] = useState(1)
+  const [readBusy, setReadBusy] = useState(null)
+  const [readError, setReadError] = useState('')
+  const requests = useResource(endpoint + (manager ? '' : '/me') + '?' + new URLSearchParams({ filter, page, pageSize: 20 }), onExpired)
+  const notifications = useResource(manager ? null : '/notifications?' + new URLSearchParams({ page: notificationPage, pageSize: 10 }), onExpired)
+  const counts = requests.data?.statusCounts ?? {}
+  const countFor = value => counts[value] ?? (value === 'ALL' ? ['PENDING', 'APPROVED', 'CHECKED_OUT', 'REJECTED', 'CANCELLED', 'EXPIRED', 'RETURNED'] :
+    value === 'DONE' ? ['REJECTED', 'CANCELLED', 'EXPIRED', 'RETURNED'] : []).reduce((sum, status) => sum + (counts[status] ?? 0), 0)
+  function reload() {
+    requests.reload()
+    notifications.reload()
+  }
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const options = { signal: controller.signal }
-    Promise.allSettled([
-      api(endpoint + (manager ? '' : '/me'), options),
-      manager ? Promise.resolve({ items: [] }) : api('/notifications', options),
-    ]).then(([requests, notifications]) => {
-      if (controller.signal.aborted) return
-      if (requests.status === 'rejected') throw requests.reason
-      if (notifications.status === 'rejected' && notifications.reason.status === 401) { onExpired(); return }
-      setData({ requests: requests.value.items, notifications: notifications.status === 'fulfilled' ? notifications.value.items : [],
-        notificationError: notifications.status === 'rejected' ? notifications.reason.message : '' })
-    }).catch(error => {
-      if (error.name === 'AbortError') return
+  async function markRead(item) {
+    setReadBusy(item.id)
+    setReadError('')
+    try {
+      await api('/notifications/' + item.id, { method: 'PATCH', body: { read: !item.readAt }, csrfToken: user.csrfToken })
+      notifications.reload()
+    } catch (error) {
       if (error.status === 401) onExpired()
-      else setData({ error: error.message })
-    })
-    return () => controller.abort()
-  }, [endpoint, manager, revision, onExpired])
+      else setReadError(error.message)
+    } finally { setReadBusy(null) }
+  }
 
   async function mutate(id, action, body) {
     setNotice('')
@@ -75,12 +81,8 @@ export default function Requests({ user, onExpired, manager = false, endpoint, A
       const updated = await api(endpoint + '/' + id + '/' + action, {
         method: 'POST', body, csrfToken: user.csrfToken,
       })
-      setData(current => ({
-        ...current,
-        requests: current.requests.map(row => row.id === updated.id ? { ...row, ...updated } : row),
-      }))
       setNotice('Yêu cầu #' + updated.id + ' · ' + requestLabels[updated.status])
-      setRevision(value => value + 1)
+      reload()
     } catch (error) {
       if (error.status === 401) onExpired()
       throw error
@@ -91,22 +93,23 @@ export default function Requests({ user, onExpired, manager = false, endpoint, A
     <>
       <PageTitle eyebrow={manager ? 'Vận hành' : 'Của tôi'} title={manager ? 'Duyệt yêu cầu mượn' : 'Đơn mượn của tôi'}
         description={manager ? 'Duyệt, từ chối, giao thiết bị và xử lý lịch bị ảnh hưởng.' : 'Theo dõi trạng thái đơn, giờ nhận và thông báo từ quầy.'}>
-        <button type="button" className="secondary" onClick={() => setRevision(value => value + 1)}><RefreshCw /> Tải lại</button>
+        <button type="button" className="secondary" onClick={reload}><RefreshCw /> Tải lại</button>
       </PageTitle>
       {notice && <p className="notice" role="status">{notice}</p>}
-      {!data ? <Loading label="Đang tải yêu cầu" /> : data.error ?
-        <p className="error" role="alert">{data.error}</p> :
+      {requests.error && <p className="error" role="alert">{requests.error}</p>}
+      {!requests.data ? !requests.error && <Loading label="Đang tải yêu cầu" /> :
         <div className="requests-layout">
           <section className="request-list" aria-label="Yêu cầu mượn">
             <div className="segmented" role="group" aria-label="Lọc theo trạng thái">
               {Object.entries(filters).map(([value, label]) => (
-                <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
-                  {label} <small>{data.requests.filter(row => matches(row, value)).length}</small>
+                <button type="button" key={value} aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(1) }}>
+                  {label} <small>{countFor(value)}</small>
                 </button>
               ))}
             </div>
-            {!data.requests.filter(row => matches(row, filter)).length && <Empty icon={ClipboardList}>Không có yêu cầu phù hợp.</Empty>}
-            {data.requests.filter(row => matches(row, filter)).map(row => (
+            {requests.loading && <p className="muted" role="status">Đang cập nhật yêu cầu…</p>}
+            {!requests.loading && !requests.data.items.length && <Empty icon={ClipboardList}>Không có yêu cầu phù hợp.</Empty>}
+            {!requests.loading && requests.data.items.map(row => (
               <article className="panel request-card" key={row.id}>
                 <div className="section-title">
                   <h2>#{row.id} · {row.itemName} · {row.unitCode}</h2>
@@ -124,17 +127,19 @@ export default function Requests({ user, onExpired, manager = false, endpoint, A
                 <Actions user={user} row={row} mutate={mutate} onExpired={onExpired}
                   onCheckout={() => {
                     setNotice('Đã xác nhận giao ' + row.unitCode + '.')
-                    setRevision(value => value + 1)
+                    reload()
                   }} />
               </article>
             ))}
+            {!requests.loading && !requests.error && <Pagination page={page} pageSize={requests.data.pageSize} total={requests.data.total} onPage={setPage} />}
           </section>
           {!manager && <aside className="panel notifications">
-            <h2 className="row"><Bell size={18} /> Thông báo</h2>
-            {data.notificationError && <p className="error" role="alert">{data.notificationError} · Bấm Tải lại để thử lại thông báo.</p>}
-            {data.notifications.length ? <ul>
-              {data.notifications.map(item => <Notification item={item} key={item.id} />)}
-            </ul> : <p className="muted">Chưa có thông báo.</p>}
+            <h2 className="row"><Bell size={18} /> Thông báo{notifications.data && <small>{notifications.data.unreadCount} chưa đọc</small>}</h2>
+            {(notifications.error || readError) && <p className="error" role="alert">{notifications.error || readError} · Bấm Tải lại để thử lại thông báo.</p>}
+            {notifications.loading ? <p role="status">Đang tải thông báo…</p> : notifications.data?.items.length ? <ul>
+              {notifications.data.items.map(item => <Notification item={item} key={item.id} onRead={markRead} busy={readBusy !== null} />)}
+            </ul> : !notifications.error && <p className="muted">Chưa có thông báo.</p>}
+            {!notifications.loading && !notifications.error && notifications.data && <Pagination page={notificationPage} pageSize={notifications.data.pageSize} total={notifications.data.total} onPage={setNotificationPage} />}
           </aside>}
         </div>}
     </>

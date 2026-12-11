@@ -4,6 +4,8 @@ CampusShare quản lý việc mượn và trả đồ dùng sinh viên. Project 
 
 Bản nâng cấp tuần 5–6 đã có hàng chờ, lời mời và chuyển lượt, QR giao nhận, yêu cầu gia hạn và chính sách cấu hình. Xem [hướng dẫn và bằng chứng kiểm tra](docs/upgrades-week5-6.md). Sau khi cập nhật mã, chạy `npm ci` và `npm run db:migrate` với PostgreSQL của môi trường tương ứng trước khi khởi động ứng dụng.
 
+Bản sửa ngày 11/12/2026 xử lý sáu lỗi trong đợt kiểm thử, bổ sung đọc/chưa đọc thông báo, phân trang, nhật ký thao tác và hàng đợi gửi lại thông báo. Xem [phạm vi, kết quả kiểm thử và hướng dẫn migration 008](docs/CORRECTNESS_CONTRACT_2026-12-11.md).
+
 ## Ba ứng dụng
 
 | Thư mục | Chức năng | Lệnh từ thư mục gốc | Địa chỉ local |
@@ -55,7 +57,7 @@ Migration tuần 3 sử dụng extension PostgreSQL `btree_gist` để chặn gi
 3. Sinh viên mở **Lịch sử mượn** để xem giờ giao, hạn trả, biên bản và khoản phạt. Quản lý xem số lượt đang mượn, sắp đến hạn, quá hạn và đã trả trong **Lượt mượn**.
 4. Phí trả muộn áp dụng sau 30 phút miễn phạt. Khi có mất đồ, quản lý ghi giá thay thế và căn cứ. Dùng **Xác nhận đã thu** sau khi đã nhận tiền thực tế tại quầy.
 
-Migration `003_loans.sql` tạo dữ liệu lượt mượn, biên bản, ảnh và khoản phạt. Ảnh giao nhận được lưu trong bảng riêng của PostgreSQL và truy cập qua API kiểm tra quyền. Mỗi ảnh JPEG, PNG hoặc WebP tối đa 5 MB, tối đa ba ảnh một biên bản. API chạy tác vụ nhắc hạn, thông báo quá hạn và dọn ảnh tạm mỗi phút khi máy chủ hoạt động. Sinh viên đọc thông báo trong **Đơn của tôi**.
+Migration `003_loans.sql` tạo dữ liệu lượt mượn, biên bản, ảnh và khoản phạt. Ảnh giao nhận được lưu trong bảng riêng của PostgreSQL và truy cập qua API kiểm tra quyền. Mỗi ảnh JPEG, PNG tĩnh hoặc WebP tối đa 5 MiB, tối đa ba ảnh một biên bản; máy chủ giải mã đầy đủ và giới hạn 16 triệu điểm ảnh sau giải nén (cộng các khung hình WebP). API chạy tác vụ nhắc hạn, thông báo quá hạn, gửi lại thông báo lỗi và dọn ảnh tạm mỗi phút khi máy chủ hoạt động. Sinh viên đọc và đánh dấu thông báo trong **Đơn của tôi**.
 
 ### Tính năng sau MVP
 

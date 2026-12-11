@@ -1,6 +1,7 @@
 import { loanResourcesSql } from '../kits.js'
 import { HttpError, notFound } from '../http.js'
 import { dayMs } from './loan-policy.js'
+import { paginatedQuery, pagination, statusFilter } from '../pagination.js'
 
 const loanQuery = `SELECT l.id, l.request_id AS "requestId", l.student_id AS "studentId",
   r.policy_snapshot AS "policySnapshot",
@@ -39,6 +40,14 @@ export async function listLoans(client, now, studentId = null, overdueOnly = fal
       AND (NOT $3::boolean OR (l.closed_at IS NULL AND l.due_at < $1))
       ORDER BY l.id DESC`, [new Date(now), studentId, overdueOnly])
   return rows
+}
+
+export async function paginatedLoans(client, now, query, studentId = null, overdueOnly = false) {
+  const paging = pagination(query)
+  const statuses = statusFilter(query, ['OPEN', 'DUE_SOON', 'OVERDUE', 'RETURNED', 'LOST'])
+  return paginatedQuery(client, loanQuery + ` WHERE ($2::int IS NULL OR l.student_id=$2)
+    AND (NOT $3::boolean OR (l.closed_at IS NULL AND l.due_at<$1))`,
+  [new Date(now), studentId, overdueOnly], paging, { statuses })
 }
 
 export async function getLoan(client, id, now) {

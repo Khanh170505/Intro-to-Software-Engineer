@@ -8,6 +8,7 @@ import { migrate } from '../src/db/migrate.js'
 import { demoAccounts, seed } from '../src/db/seed.js'
 import { runLoanMaintenance } from '../src/loans/loan-maintenance.js'
 import { lateFeeVnd } from '../src/loans/loan-policy.js'
+import { photoPng } from '../test-support/image-fixtures.js'
 
 const database = process.env.TEST_DATABASE_URL
 if (!database) throw new Error('Đặt TEST_DATABASE_URL trước khi chạy kiểm thử API.')
@@ -110,7 +111,8 @@ test('Tra cứu theo tên, mã, loại, tình trạng và phân trang', async ()
     assert.equal(data.total, 1)
   }
   const page = await request('/items?page=2&pageSize=1', { session: student })
-  assert.deepEqual(page.data, { items: [], total: 1, page: 2, pageSize: 1 })
+  assert.deepEqual(page.data, { items: [], total: 1, page: 2, pageSize: 1,
+    statusCounts: {}, unreadCount: 0, affectedCount: 0 })
   assert.equal((await request('/items/999999', { session: student })).status, 404)
   assert.equal((await request('/health')).status, 200)
 })
@@ -302,9 +304,6 @@ async function openLoan(day, owner = student) {
   assert.equal(result.status, 201)
   return { ...created, loan: result.data }
 }
-const photoPng = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCnsAAAAASUVORK5CYII=', 'base64',
-)
 async function uploadPhoto(bytes, mediaType, session = manager) {
   const form = new FormData()
   form.append('file', new Blob([bytes], { type: mediaType }), 'evidence.png')

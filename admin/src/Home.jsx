@@ -7,7 +7,7 @@ import { Empty, Pill, Stat } from '../../shared/ui/common.jsx'
 export default function Home({ user, onExpired, goTo }) {
   const dashboardResource = useResource('/admin/dashboard', onExpired)
   const dashboard = dashboardResource.data
-  const requestsResource = useResource('/admin/requests', onExpired)
+  const requestsResource = useResource('/admin/requests?filter=APPROVED&sort=pickup&pageSize=6', onExpired)
   const requests = requestsResource.data
   const renewalsResource = useResource('/admin/renewals', onExpired)
   const renewals = renewalsResource.data
@@ -19,9 +19,8 @@ export default function Home({ user, onExpired, goTo }) {
   const overdue = overdueResource.data
   const resources = [dashboardResource, requestsResource, renewalsResource, incidentsResource, waitlistResource, overdueResource]
   const summary = dashboard?.summary
-  const pending = requests?.items.filter(row => row.status === 'PENDING') ?? []
-  const upcoming = requests?.items.filter(row => row.status === 'APPROVED').sort((a, b) => new Date(a.pickupAt) - new Date(b.pickupAt)) ?? []
-  const affected = upcoming.filter(row => row.affected)
+  const upcoming = requests?.items ?? []
+  const affectedCount = requests?.affectedCount ?? 0
 
   return (
     <>
@@ -36,19 +35,19 @@ export default function Home({ user, onExpired, goTo }) {
         </div>
       </section>
       {resources.some(resource => resource.error) && <div className="error flow-message" role="alert"><span>Chưa tải được một phần tổng quan: {resources.find(resource => resource.error).error}</span><button type="button" className="secondary small" onClick={() => resources.forEach(resource => resource.reload())}>Thử lại</button></div>}
-      {affected.length > 0 && <p className="warning"><TriangleAlert size={18} /> {affected.length} lịch đã duyệt bị ảnh hưởng do thiết bị chưa sẵn sàng. Mở Duyệt yêu cầu để đổi thiết bị hoặc hủy có thông báo.</p>}
+      {affectedCount > 0 && <p className="warning"><TriangleAlert size={18} /> {affectedCount} lịch đã duyệt bị ảnh hưởng do thiết bị chưa sẵn sàng. Mở Duyệt yêu cầu để đổi thiết bị hoặc hủy có thông báo.</p>}
       <div className="bento">
-        <div className="span-3"><Stat icon={ClipboardCheck} tone="info" label="Đơn chờ duyệt" value={requests ? pending.length : undefined} onClick={() => goTo('requests')} /></div>
+        <div className="span-3"><Stat icon={ClipboardCheck} tone="info" label="Đơn chờ duyệt" value={requests ? requests.statusCounts?.PENDING ?? 0 : undefined} onClick={() => goTo('requests')} /></div>
         <div className="span-3"><Stat icon={PackageCheck} label="Đang mượn" value={summary?.open} onClick={() => goTo('loans')} /></div>
         <div className="span-3"><Stat icon={AlarmClock} tone="warn" label="Sắp đến hạn (24 giờ)" value={summary?.dueSoon} onClick={() => goTo('loans')} /></div>
         <div className="span-3"><Stat icon={TriangleAlert} tone="danger" label="Quá hạn" value={summary?.overdue} onClick={() => goTo('loans')} /></div>
-        <div className="span-4"><Stat icon={AlarmClock} tone="violet" label="Yêu cầu gia hạn" value={renewals?.items.filter(row => row.status === 'PENDING').length} onClick={() => goTo('renewals')} /></div>
-        <div className="span-4"><Stat icon={Wrench} tone="danger" label="Đồ hỏng cần xử lý" value={incidents?.items.length} onClick={() => goTo('repairs')} /></div>
-        <div className="span-4"><Stat icon={Users} tone="info" label="Sinh viên đang chờ" value={waitlist?.items.filter(entry => ['WAITING', 'OFFERED'].includes(entry.status)).length} onClick={() => goTo('waitlist')} /></div>
+        <div className="span-4"><Stat icon={AlarmClock} tone="violet" label="Yêu cầu gia hạn" value={renewals ? renewals.statusCounts?.PENDING ?? 0 : undefined} onClick={() => goTo('renewals')} /></div>
+        <div className="span-4"><Stat icon={Wrench} tone="danger" label="Đồ hỏng cần xử lý" value={incidents?.total} onClick={() => goTo('repairs')} /></div>
+        <div className="span-4"><Stat icon={Users} tone="info" label="Sinh viên đang chờ" value={waitlist?.statusCounts ? (waitlist.statusCounts.WAITING ?? 0) + (waitlist.statusCounts.OFFERED ?? 0) : undefined} onClick={() => goTo('waitlist')} /></div>
         <section className="panel stack span-7">
           <div className="section-title"><h2>Lịch nhận sắp tới</h2><button type="button" className="ghost small" onClick={() => goTo('requests')}>Xem tất cả</button></div>
           {!upcoming.length ? <Empty>Chưa có đơn đã duyệt.</Empty> : <ul className="list">
-            {upcoming.slice(0, 6).map(row => <li key={row.id}>
+            {upcoming.map(row => <li key={row.id}>
               <span className="grow"><strong>{row.unitCode}</strong> · {row.studentName}<br /><small>{localDateTime(row.pickupAt)} → {localDateTime(row.dueAt)}</small></span>
               {row.affected ? <Pill state="UNAVAILABLE">Bị ảnh hưởng</Pill> : <Pill state={row.status}>{requestLabels[row.status]}</Pill>}
             </li>)}
