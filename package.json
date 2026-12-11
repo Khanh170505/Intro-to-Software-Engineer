@@ -4,13 +4,18 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "workspaces": ["frontend", "admin", "backend"],
+  "workspaces": [
+    "frontend",
+    "admin",
+    "backend"
+  ],
   "scripts": {
     "dev:frontend": "npm run dev --workspace frontend",
     "dev:admin": "npm run dev --workspace admin",
     "dev:backend": "npm run dev --workspace backend",
     "db:migrate": "npm run db:migrate --workspace backend",
     "db:seed": "npm run db:seed --workspace backend",
+    "db:seed:demo": "npm run db:seed:demo --workspace backend",
     "test": "npm run test --workspace backend",
     "build:frontend": "npm run build --workspace frontend",
     "build:admin": "npm run build --workspace admin",

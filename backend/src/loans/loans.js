@@ -5,23 +5,34 @@ import { transaction } from '../db/db.js'
 import { invalid, notFound, object, positiveInt, text } from '../http.js'
 import { dayMs, inspectionInput, lateFeeVnd } from './loan-policy.js'
 import { activeLoan, getLoan, listLoans, loanSummary, lockLoan } from './loan-store.js'
-import { runWaitlistMaintenance } from '../waitlist/waitlist.js'
+import { lockResources } from '../kits.js'
+import { lockWaitlistScheduler, runWaitlistMaintenance } from '../waitlist/waitlist.js'
 
 async function checkoutChecklist(db, unitId) {
-  const { rows } = await db.query(
-    `SELECT id AS "accessoryId", name, expected_quantity AS "expectedQuantity"
-     FROM unit_accessories WHERE unit_id = $1 ORDER BY id`, [unitId],
+  const { rows: accessories } = await db.query(
+    `SELECT a.id AS "accessoryId", CASE WHEN a.unit_id=$1 THEN a.name ELSE c.code || ' · ' || a.name END AS name,
+      a.expected_quantity AS "expectedQuantity", a.unit_id AS "sourceUnitId", NULL::int AS "componentUnitId"
+     FROM unit_accessories a JOIN inventory_units c ON c.id=a.unit_id
+     WHERE a.unit_id=$1 OR a.unit_id IN (SELECT component_unit_id FROM kit_components WHERE kit_unit_id=$1)
+     ORDER BY a.unit_id,a.id`, [unitId],
   )
-  return rows
+  const { rows: components } = await db.query(`SELECT c.id, c.code FROM kit_components k
+    JOIN inventory_units c ON c.id=k.component_unit_id WHERE k.kit_unit_id=$1 ORDER BY c.id`, [unitId])
+  // Persist physical identity separately from the checklist's local line IDs.
+  const maxId = Math.max(0, ...accessories.map(line => line.accessoryId))
+  return [...accessories, ...components.map((part, index) => ({
+    accessoryId: maxId + index + 1, name: 'Thành phần ' + part.code, expectedQuantity: 1,
+    sourceUnitId: part.id, componentUnitId: part.id,
+  }))]
 }
 
 async function returnChecklist(db, loanId) {
-  const { rows } = await db.query(
-    `SELECT il.accessory_id AS "accessoryId", il.accessory_name AS name, il.actual_quantity AS "expectedQuantity"
-     FROM inspection_lines il JOIN inspections i ON i.id = il.inspection_id
-     WHERE i.loan_id = $1 AND i.kind = 'CHECKOUT' ORDER BY il.accessory_id`, [loanId],
-  )
-  return rows
+  return (await db.query(
+    `SELECT il.accessory_id AS "accessoryId", il.accessory_name AS name, il.actual_quantity AS "expectedQuantity",
+      il.source_unit_id AS "sourceUnitId", il.component_unit_id AS "componentUnitId"
+     FROM inspection_lines il JOIN inspections i ON i.id=il.inspection_id
+     WHERE i.loan_id=$1 AND i.kind='CHECKOUT' ORDER BY il.accessory_id`, [loanId],
+  )).rows
 }
 
 async function writeInspection(client, loanId, kind, managerId, now, report) {
@@ -32,15 +43,15 @@ async function writeInspection(client, loanId, kind, managerId, now, report) {
   )
   for (const row of report.lines) {
     await client.query(
-      `INSERT INTO inspection_lines (inspection_id, accessory_id, accessory_name, expected_quantity, actual_quantity, damaged)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [id, row.accessoryId, row.name, row.expectedQuantity, row.actualQuantity, row.damaged],
+      `INSERT INTO inspection_lines (inspection_id, accessory_id, accessory_name, expected_quantity, actual_quantity, damaged, source_unit_id, component_unit_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [id, row.accessoryId, row.name, row.expectedQuantity, row.actualQuantity, row.damaged, row.sourceUnitId, row.componentUnitId],
     )
   }
   if (report.photos.length) {
     const { rowCount } = await client.query(
       `UPDATE inspection_photos SET inspection_id = $1
-       WHERE id = ANY($2::int[]) AND uploaded_by = $3 AND inspection_id IS NULL AND uploaded_at > $4`,
+       WHERE id = ANY($2::int[]) AND uploaded_by = $3 AND inspection_id IS NULL AND incident_id IS NULL AND uploaded_at > $4`,
       [id, report.photos, managerId, new Date(now - dayMs)],
     )
     if (rowCount !== report.photos.length) invalid('Một ảnh đã hết hạn, đã dùng hoặc thuộc tài khoản khác.')
@@ -68,6 +79,7 @@ export function createLoans(pool, auth, options = {}) {
   router.post('/admin/requests/:id/checkout', ...manager, auth.requireCsrf, async (request, response) => {
     const id = positiveInt(request.params.id)
     const saved = await transaction(pool, async client => {
+      await lockWaitlistScheduler(client)
       const row = await lockRequest(client, id)
       if (row.status !== 'APPROVED') conflict('STATE_CONFLICT', 'Chỉ giao thiết bị theo đơn đã duyệt.')
       const unit = await lockUnit(client, row.unit_id)
@@ -120,12 +132,12 @@ export function createLoans(pool, auth, options = {}) {
   router.post('/admin/loans/:id/return', ...manager, auth.requireCsrf, async (request, response) => {
     const id = positiveInt(request.params.id)
     const saved = await transaction(pool, async client => {
+      await lockWaitlistScheduler(client)
       const loan = await lockLoan(client, id)
       if (loan.closed_at) conflict('STATE_CONFLICT', 'Lượt mượn đã đóng.')
       const original = await lockRequest(client, loan.request_id)
-      const { rows: [unit] } = await client.query(
-        'SELECT maintenance_status FROM inventory_units WHERE id = $1 FOR NO KEY UPDATE', [loan.unit_id],
-      )
+      const resources = await lockResources(client, loan.unit_id)
+      const unit = resources.find(resource => resource.id === loan.unit_id)
       const now = clock()
       requireOpenDesk(now)
       if (now < +loan.checked_out_at) conflict('STATE_CONFLICT', 'Giờ trả phải sau hoặc bằng giờ giao.')
@@ -146,6 +158,18 @@ export function createLoans(pool, auth, options = {}) {
         'UPDATE inventory_units SET condition = $2, maintenance_status = $3 WHERE id = $1',
         [loan.unit_id, report.lost ? 'MISSING' : report.condition, unitStatus],
       )
+      const checkoutLines = await returnChecklist(client, id)
+      const parts = new Set(checkoutLines.map(line => line.componentUnitId).filter(Boolean))
+      for (const partId of parts) {
+        const presence = report.lines.find(line => line.componentUnitId === partId)
+        const missing = report.lost || (presence && presence.actualQuantity < presence.expectedQuantity)
+        const issue = missing || report.lines.some(line => line.sourceUnitId === partId &&
+          (line.damaged || line.actualQuantity < line.expectedQuantity))
+        if (issue) await client.query(`UPDATE inventory_units SET
+          condition=CASE WHEN $2 THEN 'MISSING' WHEN $3 THEN 'DAMAGED' ELSE condition END,
+          maintenance_status=CASE WHEN maintenance_status='READY' THEN 'NEEDS_INSPECTION' ELSE maintenance_status END
+          WHERE id=$1`, [partId, Boolean(missing), Boolean(presence?.damaged)])
+      }
       const late = lateFeeVnd(+loan.due_at, now, report.lost)
       const replacement = report.lost || report.missing
       if (late || replacement) {
@@ -168,6 +192,7 @@ export function createLoans(pool, auth, options = {}) {
     const amount = positiveInt(replacementAmountVnd, 'Giá thay thế')
     const reason = text(basis, 'Căn cứ giá thay thế', 500)
     const saved = await transaction(pool, async client => {
+      await lockWaitlistScheduler(client)
       const loan = await lockLoan(client, id)
       const now = clock()
       const { rowCount } = await client.query(
@@ -185,6 +210,7 @@ export function createLoans(pool, auth, options = {}) {
   router.post('/admin/loans/:id/penalty/collect', ...manager, auth.requireCsrf, async (request, response) => {
     const id = positiveInt(request.params.id)
     const saved = await transaction(pool, async client => {
+      await lockWaitlistScheduler(client)
       const loan = await lockLoan(client, id)
       const now = clock()
       requireOpenDesk(now)

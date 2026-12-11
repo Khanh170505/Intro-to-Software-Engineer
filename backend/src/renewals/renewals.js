@@ -5,6 +5,8 @@ import { transaction } from '../db/db.js'
 import { notFound, object, positiveInt, text } from '../http.js'
 import { lockLoan, requireNoOverdue } from '../loans/loan-store.js'
 import { getPolicy } from '../policy/policy.js'
+import { lockWaitlistScheduler } from '../waitlist/waitlist.js'
+import { componentsUnreadySql, lockResources, resourceIdsSql } from '../kits.js'
 
 const renewalQuery = `SELECT e.id, e.loan_id AS "loanId", m.name AS "itemName", u.code AS "unitCode",
   s.display_name AS "studentName", e.current_due_at AS "currentDueAt", e.due_at AS "dueAt",
@@ -18,19 +20,23 @@ async function getRenewal(client, id) {
 }
 
 async function lockContext(client, loanId, studentId = null) {
+  await lockWaitlistScheduler(client)
   // Match the return path: loan, request, account, then unit. Every schedule writer
   // also locks the unit, while the exclusion constraint remains the final guard.
   const loan = await lockLoan(client, loanId)
   if (studentId !== null && loan.student_id !== studentId) notFound('Không tìm thấy lượt mượn.')
   const original = await lockRequest(client, loan.request_id)
   const { rows: [account] } = await client.query('SELECT active FROM users WHERE id = $1 FOR NO KEY UPDATE', [loan.student_id])
-  const { rows: [unit] } = await client.query('SELECT condition, maintenance_status FROM inventory_units WHERE id = $1 FOR NO KEY UPDATE', [loan.unit_id])
+  const units = await lockResources(client, loan.unit_id)
+  const unit = units.find(row => row.id === loan.unit_id)
   return { loan, original, account, unit }
 }
 
 async function validateRenewal(client, { loan, original, account, unit }, inputDue, now, policy) {
   if (!account.active) conflict('STUDENT_INACTIVE', 'Tài khoản sinh viên đã ngừng hoạt động.')
   if (!isBorrowable(unit)) conflict('UNIT_UNAVAILABLE', 'Thiết bị chưa sẵn sàng để gia hạn.')
+  const { rows: [components] } = await client.query(`SELECT ${componentsUnreadySql('$1')} AS unready`, [loan.unit_id])
+  if (components.unready) conflict('UNIT_UNAVAILABLE', 'Một thành phần của bộ chưa sẵn sàng để gia hạn.')
   if (loan.closed_at || original.status !== 'CHECKED_OUT') conflict('STATE_CONFLICT', 'Chỉ gia hạn lượt mượn đang mở.')
   if (+loan.due_at < now) conflict('LOAN_OVERDUE', 'Không thể gia hạn lượt đã quá hạn.')
   await requireNoOverdue(client, loan.student_id, now, policy)
@@ -41,8 +47,10 @@ async function validateRenewal(client, { loan, original, account, unit }, inputD
   const { rows: [{ count }] } = await client.query("SELECT count(*)::int AS count FROM loan_renewals WHERE loan_id = $1 AND status = 'APPROVED'", [loan.id])
   if (count >= policy.maxRenewals) conflict('RENEWAL_LIMIT', 'Lượt mượn đã đạt giới hạn gia hạn.')
   const { rowCount } = await client.query(
-    `SELECT 1 FROM reservations WHERE unit_id = $1 AND request_id IS DISTINCT FROM $2
-      AND status IN ('HELD', 'CONFIRMED') AND slot && tstzrange($3, $4, '[)') LIMIT 1`,
+    `SELECT 1 FROM reservations s WHERE s.unit_id IN (${resourceIdsSql('$1')})
+      AND NOT EXISTS (SELECT 1 FROM reservations own WHERE own.request_id=$2
+        AND (s.id=own.id OR s.parent_reservation_id=own.id))
+      AND s.status IN ('HELD', 'CONFIRMED') AND s.slot && tstzrange($3, $4, '[)') LIMIT 1`,
     [loan.unit_id, loan.request_id, loan.due_at, due],
   )
   if (rowCount) conflict('SCHEDULE_CONFLICT', 'Khoảng gia hạn trùng lịch giữ tiếp theo hoặc lời mời hàng chờ.')

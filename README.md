@@ -1,6 +1,6 @@
 # CampusShare
 
-CampusShare quản lý việc mượn và trả đồ dùng sinh viên. Project gồm ba ứng dụng npm workspace. Hai giao diện React + Vite có bản build riêng và gọi chung Express 5 cùng PostgreSQL. [Pipeline](docs/CampusShare-pipeline.md) · [Bàn giao tuần 1](docs/tuan-1/README.md)
+CampusShare quản lý việc mượn và trả đồ dùng sinh viên. Project gồm ba ứng dụng npm workspace. Hai giao diện React + Vite có bản build riêng và gọi chung Express 5 cùng PostgreSQL. [Pipeline](docs/CampusShare-pipeline.md) · [Bàn giao tuần 1](docs/tuan-1/README.md) · [Bàn giao tuần 5–8](docs/tuan-5-8/README.md)
 
 Bản nâng cấp tuần 5–6 đã có hàng chờ, lời mời và chuyển lượt, QR giao nhận, yêu cầu gia hạn và chính sách cấu hình. Xem [hướng dẫn và bằng chứng kiểm tra](docs/upgrades-week5-6.md). Sau khi cập nhật mã, chạy `npm ci` và `npm run db:migrate` với PostgreSQL của môi trường tương ứng trước khi khởi động ứng dụng.
 
@@ -27,6 +27,7 @@ Dùng Node.js 22.12 trở lên và PostgreSQL. Từ thư mục gốc, chạy `np
 ```sh
 npm run db:migrate
 npm run db:seed
+npm run db:seed:demo   # tùy chọn: dữ liệu demo tuần 5–8 và sinh viên C
 ```
 
 Chạy từng lệnh trong bảng ở một terminal riêng. Vite chuyển tiếp `/student-api/v1/*` và `/admin-api/v1/*` từ từng cổng tương ứng sang Express. Nếu đổi cổng Express, đặt `VITE_API_TARGET` trong file `.env.local` của từng ứng dụng React, ví dụ `VITE_API_TARGET=http://127.0.0.1:3001`.
@@ -56,6 +57,12 @@ Migration tuần 3 sử dụng extension PostgreSQL `btree_gist` để chặn gi
 
 Migration `003_loans.sql` tạo dữ liệu lượt mượn, biên bản, ảnh và khoản phạt. Ảnh giao nhận được lưu trong bảng riêng của PostgreSQL và truy cập qua API kiểm tra quyền. Mỗi ảnh JPEG, PNG hoặc WebP tối đa 5 MB, tối đa ba ảnh một biên bản. API chạy tác vụ nhắc hạn, thông báo quá hạn và dọn ảnh tạm mỗi phút khi máy chủ hoạt động. Sinh viên đọc thông báo trong **Đơn của tôi**.
 
+### Tính năng sau MVP
+
+Danh sách chờ, gia hạn, quy định mượn cấu hình được, quét QR, báo hỏng và sửa chữa, mượn theo bộ, gợi ý theo nhu cầu và thống kê nâng cao đã được triển khai. Xem [bàn giao tuần 5–8](docs/tuan-5-8/README.md) để biết quy tắc, API và kịch bản nghiệm thu.
+
+Giao diện hai cổng có chế độ sáng và tối (theo hệ điều hành hoặc nút chuyển), thanh điều hướng bên trái trên máy tính và thanh tab trên điện thoại. Cảnh 3D ở trang đăng nhập và Tổng quan được dựng bằng three.js, chỉ tải khi hiển thị, tạm dừng khi khuất và vẽ tĩnh khi người dùng bật giảm chuyển động.
+
 ## Kiểm thử và CI
 
 ```sh
@@ -64,7 +71,7 @@ npm run build
 npm test
 ```
 
-Kiểm thử API dùng schema riêng trong database `TEST_DATABASE_URL`. Bộ kiểm thử bao gồm migration và seed lặp, xác thực phiên, phân quyền, cập nhật kho, lịch giáp ranh và hai lượt duyệt trùng chạy đồng thời. [Workflow CI](.github/workflows/ci.yml) dựng PostgreSQL riêng trên GitHub Actions.
+Kiểm thử API dùng schema riêng trong database `TEST_DATABASE_URL`. Bộ kiểm thử bao gồm migration và seed lặp, xác thực phiên, phân quyền, cập nhật kho, lịch giáp ranh và hai lượt duyệt trùng chạy đồng thời. `backend/test/upgrades.test.js` kiểm thử báo hỏng, gợi ý và thống kê; `waitlist.test.js` và `upgrades-integration.test.js` kiểm thử hàng chờ. Các test bộ thiết bị và chuyển dữ liệu cũ được liệt kê trong [biên bản tích hợp](docs/PR_REVIEW_INTEGRATION_2026-12-11.md). [Workflow CI](.github/workflows/ci.yml) dựng PostgreSQL riêng trên GitHub Actions.
 
 ## Build và triển khai
 

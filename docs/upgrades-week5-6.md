@@ -94,3 +94,8 @@ Kết quả cuối: **40/40 test backend đạt**, không skip. Lint frontend/ad
 Đã walkthrough qua giao diện trên dữ liệu tạm: đổi chính sách → A đặt/được duyệt → B đăng ký chờ → A hủy → B nhận lời mời → quản lý duyệt → tra QR/mở checklist/giao → B xin gia hạn → quản lý duyệt → B thấy hạn mới → quản lý trả qua QR. Tạo PNG QR và giải mã lại bằng thư viện browser cho kết quả đúng `CAMPUSSHARE:A01`. URL giả bị chặn; mô phỏng từ chối quyền camera vẫn cho nhập mã. Kiểm tra ở chiều rộng 390px không có cuộn ngang tại màn hình QR/hàng chờ.
 
 Chưa kiểm chứng quét bằng camera vật lý trên điện thoại, tải lớn trên production hoặc rollback triển khai. Camera thực trong môi trường tự động không hoàn tất bước cấp quyền; kiểm thử fallback dùng mô phỏng `NotAllowedError`. Chưa áp dụng migration vào database phát triển/production của người dùng; chỉ chạy trên database/schema tạm.
+
+
+## Hợp nhất tuần 7–8
+
+Ngày 11/12/2026: giữ quy trình tuần 5–6 ở trên và bổ sung kiểm tra tài nguyên thành phần của bộ trong đặt mượn, QR và gia hạn. Kết quả 40/40 là mốc ngày 10/12; kết quả mới nằm trong [biên bản tích hợp](PR_REVIEW_INTEGRATION_2026-12-11.md).
